@@ -2424,6 +2424,8 @@ export component AppWindow inherits Window {
                                 changed has-focus => { if !self.has-focus { root.changed(); } }
                             }
                         }
+                        // a typed page list: say that a page can be turned upside down there
+                        if root.st.range-enabled && root.form.range != "": Hint { text: T.t("pages_turn_hint"); }
                         if root.st.show-split: CheckBox {
                             text: T.t("split_spreads");
                             checked <=> root.form.split;

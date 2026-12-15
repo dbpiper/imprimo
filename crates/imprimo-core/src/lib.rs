@@ -23,7 +23,7 @@ pub mod settings;
 pub mod signatures;
 pub mod spots;
 
-pub use analyze::{analyze, parse_range, PageInfo};
+pub use analyze::{analyze, parse_range, parse_range_turns, PageInfo};
 pub use plan::{build_plan, GangJob, Plan};
 pub use settings::Settings;
 

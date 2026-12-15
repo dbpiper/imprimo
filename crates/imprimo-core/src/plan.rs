@@ -1,7 +1,7 @@
 //! Imposition plan: which page goes where on which sheet side, in every mode
 //! (repeat / sequential / cutstack / booklet / signatures / tile / gang).
 
-use crate::analyze::{fmt_g, parse_range, PageInfo};
+use crate::analyze::{fmt_g, parse_range_turns, PageInfo};
 use crate::crease::{card_segments, crease_spec};
 use crate::geom::*;
 use crate::i18n::{t, tf};
@@ -318,22 +318,30 @@ pub fn build_plan(infos: &[PageInfo], s: &Settings, gang: Option<&[GangJob]>) ->
     if infos.is_empty() {
         return Err(ImposeError(t("err_no_pages")));
     }
-    let pages: Vec<usize> = if s.mode == "gang" {
+    let list: Vec<(usize, i32)> = if s.mode == "gang" {
         let g = gang.filter(|g| !g.is_empty()).ok_or_else(|| ImposeError(t("err_gang_none")))?;
-        g.iter().filter_map(|j| j.pages.first().cloned()).collect()
+        g.iter().filter_map(|j| j.pages.first().map(|p| (*p, 0))).collect()
     } else {
-        parse_range(&s.page_range, infos.len())?
+        parse_range_turns(&s.page_range, infos.len())?
     };
-    if pages.is_empty() {
+    if list.is_empty() {
         return Err(ImposeError(t("err_none_selected")));
     }
+    // pages turned upside down ('2@180'): the plan places positions in the list, which become
+    // the pages (and their turn) afterwards
+    let turned = list.iter().any(|(_, r)| *r != 0);
+    let ids: Vec<usize> = if turned { (0..list.len()).collect() } else { list.iter().map(|(p, _)| *p).collect() };
     // numbered tickets: one design (front, and back when two-sided) for every piece
-    let pages: Vec<usize> = if numbered(s) {
-        let design: Vec<usize> = pages.iter().take(if s.duplex { 2 } else { 1 }).cloned().collect();
-        (0..s.num_count.max(1)).flat_map(|_| design.clone()).collect()
-    } else {
-        pages
+    let design = |v: &[usize]| -> Vec<usize> {
+        if numbered(s) {
+            let d: Vec<usize> = v.iter().take(if s.duplex { 2 } else { 1 }).cloned().collect();
+            (0..s.num_count.max(1)).flat_map(|_| d.clone()).collect()
+        } else {
+            v.to_vec()
+        }
     };
+    let pages: Vec<usize> = design(&list.iter().map(|(p, _)| *p).collect::<Vec<_>>());
+    let ids = design(&ids);
     let rf = &infos[pages[0]];
     let (w, h) = (rf.vis_w, rf.vis_h);
     let mut warnings = vec![];
@@ -367,13 +375,25 @@ pub fn build_plan(infos: &[PageInfo], s: &Settings, gang: Option<&[GangJob]>) ->
     }
 
     let mut plan = match s.mode.as_str() {
-        "booklet" => plan_booklet(&pages, w, h, s, bleed)?,
-        "signatures" => plan_signatures(&pages, w, h, s, bleed)?,
-        "tile" => plan_tile(&pages, w, h, s, bleed)?,
+        "booklet" => plan_booklet(&ids, w, h, s, bleed)?,
+        "signatures" => plan_signatures(&ids, w, h, s, bleed)?,
+        "tile" => plan_tile(&ids, w, h, s, bleed)?,
         "gang" => plan_gang(gang.unwrap(), w, h, s, bleed)?,
-        "repeat" | "sequential" | "cutstack" => plan_grid(&pages, w, h, s, bleed)?,
+        "repeat" | "sequential" | "cutstack" => plan_grid(&ids, w, h, s, bleed)?,
         m => return Err(ImposeError(tf("err_mode", &[("mode", &m)]))),
     };
+    if turned && s.mode != "gang" {
+        for it in plan.sides.iter_mut().flat_map(|sd| sd.items.iter_mut()) {
+            if let Some(k) = it.page {
+                let (p, r) = list[k];
+                it.page = Some(p);
+                if r == 180 {
+                    // upside down in its own place: the page's center stays where it was
+                    it.matrix = compose(&[-1.0, 0.0, 0.0, -1.0, it.w, it.h], &it.matrix);
+                }
+            }
+        }
+    }
     warnings.append(&mut plan.warnings);
     plan.warnings = warnings;
     if s.reg_marks && !plan.sides.is_empty() {
@@ -972,4 +992,39 @@ pub fn reg_targets(side: &Side, s: &Settings, sw: f64, sh: f64, bleed: f64) -> (
         out.push((x, y, arm * 0.57, arm));
     }
     (out, skipped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_turned_upside_down() {
+        let (w, h) = (mm(74.0), mm(105.0));
+        let infos: Vec<PageInfo> = (0..8).map(|i| PageInfo { index: i, pdf_page: i, ..PageInfo::blank(w, h) }).collect();
+        let s = Settings {
+            mode: "sequential".into(),
+            sheet_w: 320.0,
+            sheet_h: 450.0,
+            orientation: "portrait".into(),
+            rotation: "0".into(),
+            bleed: 0.0,
+            gutter_x: 0.0,
+            gutter_y: 0.0,
+            page_range: "6,1, 2@180".into(),
+            ..Settings::default()
+        };
+        let plan = build_plan(&infos, &s, None).unwrap();
+        let items = &plan.sides[0].items;
+        assert_eq!(items.iter().map(|it| it.page).collect::<Vec<_>>()[..3], [Some(5), Some(0), Some(1)]);
+        // the turned page covers the same place, upside down: its lower-left corner lands
+        // where the upright page's upper-right corner would be
+        let it = &items[2];
+        let (x0, y0) = apply(&it.matrix, 0.0, 0.0);
+        let (x1, y1) = apply(&it.matrix, w, h);
+        assert!((x0 - it.trim[2]).abs() < 1e-6 && (y0 - it.trim[3]).abs() < 1e-6);
+        assert!((x1 - it.trim[0]).abs() < 1e-6 && (y1 - it.trim[1]).abs() < 1e-6);
+        let (a, _) = apply(&items[0].matrix, 0.0, 0.0);
+        assert!((a - items[0].trim[0]).abs() < 1e-6);
+    }
 }

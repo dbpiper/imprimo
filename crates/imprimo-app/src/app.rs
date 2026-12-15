@@ -986,7 +986,10 @@ impl App {
     pub fn job_chosen(&mut self, ui: &AppWindow, index: i32) {
         let Some(p) = self.job_at(index) else { return };
         let mut s = p.to_settings();
-        s.page_range = ui.get_form().range.to_string();
+        // a preset with its own page list sets it, the others keep the one typed
+        if !p.settings.contains_key("page_range") {
+            s.page_range = ui.get_form().range.to_string();
+        }
         self.apply_settings(ui, &s, Some(&p.sheet_key));
         self.crease_key = None;
         self.changed(ui);
@@ -1026,12 +1029,16 @@ impl App {
         }
     }
 
-    pub fn save_job_preset(&mut self, ui: &AppWindow, name: &str) {
+    /// `keep_range`: the page list (order, turns) is saved in the preset too.
+    pub fn save_job_preset(&mut self, ui: &AppWindow, name: &str, keep_range: bool) {
         let name = name.trim();
         if name.is_empty() {
             return;
         }
-        let new = presets::from_settings(name, &self.read_settings(ui), &self.sheet_key(ui));
+        let mut new = presets::from_settings(name, &self.read_settings(ui), &self.sheet_key(ui));
+        if keep_range {
+            new.settings.insert("page_range".into(), ui.get_form().range.trim().into());
+        }
         if self.job_presets.iter().any(|p| p.name == name) {
             let uw = ui.as_weak();
             let name = name.to_string();

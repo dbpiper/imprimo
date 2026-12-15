@@ -56,7 +56,7 @@ mod store;
 mod windows;
 
 use app::{with_app, App, APP};
-use imprimo_core::i18n::{self, t};
+use imprimo_core::i18n::{self, t, tf};
 use slint::ComponentHandle;
 
 /// The chosen appearance (system / light / dark) – dialogs follow it too.
@@ -464,9 +464,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let suggest = a.current_user_preset_name(&ui);
         let w = ui.as_weak();
         ask_text(&t("job_save_title"), &t("job_save_prompt"), &suggest, move |name| {
-            if let Some(ui) = w.upgrade() {
-                with_app(|a| a.save_job_preset(&ui, &name));
+            let Some(ui) = w.upgrade() else { return };
+            // a typed page list (an order, pages turned upside down) can go into the preset too
+            let range = ui.get_form().range.trim().to_string();
+            if range.is_empty() {
+                with_app(|a| a.save_job_preset(&ui, &name, false));
+                return;
             }
+            let w = ui.as_weak();
+            crate::dialogs::ask(&tf("job_save_range", &[("range", &range)]), move |keep| {
+                if let Some(ui) = w.upgrade() {
+                    with_app(|a| a.save_job_preset(&ui, &name, keep));
+                }
+            });
         });
     });
     on!(on_job_manage, |ui, a| manage_presets(&ui, a));
@@ -1204,6 +1214,13 @@ fn main() -> Result<(), slint::PlatformError> {
                     f.duplex = true;
                     ui.set_form(f);
                     with_app(|a| a.join_toggled(&ui));
+                }
+                // a page list with pages turned upside down (IMPRIMO_DEBUG_RANGE)
+                "range" => {
+                    let mut f = ui.get_form();
+                    f.range = std::env::var("IMPRIMO_DEBUG_RANGE").unwrap_or_default().into();
+                    ui.set_form(f);
+                    with_app(|a| a.changed(&ui));
                 }
                 // the first number turned by 30° with a frame, selected (pointer tool)
                 "num-turn" => {

@@ -169,6 +169,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn page_list_kept_when_asked() {
+        let s = Settings { page_range: "6,7,8,1, 2-5@180".into(), ..Settings::default() };
+        let plain = from_settings("a", &s, SRA3);
+        assert!(!plain.settings.contains_key("page_range"));
+        let mut kept = from_settings("b", &s, SRA3);
+        kept.settings.insert("page_range".into(), s.page_range.clone().into());
+        let back = loads(&dumps(&[plain, kept])).unwrap();
+        assert_eq!(back[0].to_settings().page_range, "");
+        assert_eq!(back[1].to_settings().page_range, "6,7,8,1, 2-5@180");
+    }
+
+    #[test]
     fn roundtrip() {
         let b = builtins();
         let s = b[1].to_settings();

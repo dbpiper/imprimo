@@ -180,16 +180,34 @@ pub fn fmt_g(v: f64) -> String {
     }
 }
 
-/// '1-4, 7, 10-' → zero-based indexes. Empty string = all pages.
+/// '1-4, 7, 10-' → zero-based indexes. Empty string = all pages. A turn ('2@180') is allowed
+/// and left out here: see `parse_range_turns`.
 pub fn parse_range(text: &str, n: usize) -> Result<Vec<usize>, ImposeError> {
+    Ok(parse_range_turns(text, n)?.into_iter().map(|(p, _)| p).collect())
+}
+
+/// '6,7,8,1, 2-5@180' → zero-based indexes, each with a turn in degrees (0 or 180): the page is
+/// turned upside down in its place (heads together, tête-bêche).
+pub fn parse_range_turns(text: &str, n: usize) -> Result<Vec<(usize, i32)>, ImposeError> {
     let text = text.trim();
     if text.is_empty() {
-        return Ok((0..n).collect());
+        return Ok((0..n).map(|p| (p, 0)).collect());
     }
     let parts: Vec<&str> = text.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).filter(|p| !p.is_empty()).collect();
     let mut out = vec![];
     for part in parts {
-        let seq: Vec<i64> = if let Some((a, b)) = part.split_once('-') {
+        let (pages, turn) = match part.split_once('@') {
+            Some((a, b)) => {
+                let deg: i64 = b.trim_end_matches('°').parse().map_err(|_| ImposeError(tf("err_range", &[("part", &part)])))?;
+                match deg.rem_euclid(360) {
+                    0 => (a, 0),
+                    180 => (a, 180),
+                    _ => return Err(ImposeError(tf("err_range_turn", &[("part", &part)]))),
+                }
+            }
+            None => (part, 0),
+        };
+        let seq: Vec<i64> = if let Some((a, b)) = pages.split_once('-') {
             let ok = |s: &str| s.chars().all(|c| c.is_ascii_digit());
             if !ok(a) || !ok(b) {
                 return Err(ImposeError(tf("err_range", &[("part", &part)])));
@@ -197,8 +215,8 @@ pub fn parse_range(text: &str, n: usize) -> Result<Vec<usize>, ImposeError> {
             let a: i64 = if a.is_empty() { 1 } else { a.parse().unwrap_or(0) };
             let b: i64 = if b.is_empty() { n as i64 } else { b.parse().unwrap_or(0) };
             if b >= a { (a..=b).collect() } else { (b..=a).rev().collect() }
-        } else if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-            vec![part.parse().unwrap_or(0)]
+        } else if !pages.is_empty() && pages.chars().all(|c| c.is_ascii_digit()) {
+            vec![pages.parse().unwrap_or(0)]
         } else {
             return Err(ImposeError(tf("err_range", &[("part", &part)])));
         };
@@ -206,7 +224,7 @@ pub fn parse_range(text: &str, n: usize) -> Result<Vec<usize>, ImposeError> {
             if p < 1 || p > n as i64 {
                 return Err(ImposeError(tf("err_page_missing", &[("p", &p), ("n", &n)])));
             }
-            out.push((p - 1) as usize);
+            out.push(((p - 1) as usize, turn));
         }
     }
     Ok(out)
@@ -225,5 +243,15 @@ mod tests {
         assert_eq!(parse_range("-2", 6).unwrap(), vec![0, 1]);
         assert!(parse_range("7", 6).is_err());
         assert!(parse_range("x", 6).is_err());
+        assert_eq!(parse_range("2@180, 1", 6).unwrap(), vec![1, 0]);
+    }
+
+    #[test]
+    fn ranges_with_turns() {
+        assert_eq!(parse_range_turns("6,1, 2-3@180", 6).unwrap(), vec![(5, 0), (0, 0), (1, 180), (2, 180)]);
+        assert_eq!(parse_range_turns("4@-180 5@0", 6).unwrap(), vec![(3, 180), (4, 0)]);
+        assert!(parse_range_turns("2@90", 6).is_err());
+        assert!(parse_range_turns("2@x", 6).is_err());
+        assert!(parse_range_turns("@180", 6).is_err());
     }
 }
