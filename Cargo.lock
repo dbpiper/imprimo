@@ -2458,7 +2458,7 @@ checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
 name = "imprimo-app"
-version = "0.9.0-beta.11"
+version = "0.9.0-beta.12"
 dependencies = [
  "arboard",
  "directories",
@@ -2482,7 +2482,7 @@ dependencies = [
 
 [[package]]
 name = "imprimo-cli"
-version = "0.9.0-beta.11"
+version = "0.9.0-beta.12"
 dependencies = [
  "imprimo-core",
  "serde_json",
@@ -2490,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "imprimo-core"
-version = "0.9.0-beta.11"
+version = "0.9.0-beta.12"
 dependencies = [
  "chrono",
  "lopdf",
