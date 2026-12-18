@@ -186,6 +186,49 @@ pub fn parse_range(text: &str, n: usize) -> Result<Vec<usize>, ImposeError> {
     Ok(parse_range_turns(text, n)?.into_iter().map(|(p, _)| p).collect())
 }
 
+/// A page list as it is typed in its field: a space after every comma (so a long list wraps
+/// between pages) and pasted lines joined with commas. `caret` is a byte offset in `text`;
+/// returns the tidied text, the caret in it, and whether a line break was typed (Enter = apply,
+/// the list itself never has more lines).
+pub fn tidy_page_list(text: &str, caret: usize) -> (String, usize, bool) {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut new_caret = None;
+    let mut enter = false;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if i >= caret && new_caret.is_none() {
+            new_caret = Some(out.len());
+        }
+        match c {
+            '\r' => {}
+            '\n' => {
+                enter = true;
+                // a new line is a comma, unless one is there already or nothing comes after
+                let last = out.trim_end().chars().last();
+                let rest = chars.peek().is_some_and(|(_, n)| !n.is_whitespace());
+                if rest && last.is_some() {
+                    out.truncate(out.trim_end().len());
+                    out.push_str(if last == Some(',') { " " } else { ", " });
+                }
+            }
+            ',' => {
+                out.push(',');
+                if chars.peek().is_some_and(|(_, n)| *n != ' ' && *n != '\n' && *n != '\r') {
+                    out.push(' ');
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    let caret = new_caret.unwrap_or(out.len()).min(out.len());
+    if enter {
+        let t = out.trim_end().trim_end_matches(',').trim_end().to_string();
+        let c = caret.min(t.len());
+        return (t, c, true);
+    }
+    (out, caret, false)
+}
+
 /// '6,7,8,1, 2-5@180' → zero-based indexes, each with a turn in degrees (0 or 180): the page is
 /// turned upside down in its place (heads together, tête-bêche).
 pub fn parse_range_turns(text: &str, n: usize) -> Result<Vec<(usize, i32)>, ImposeError> {
@@ -244,6 +287,21 @@ mod tests {
         assert!(parse_range("7", 6).is_err());
         assert!(parse_range("x", 6).is_err());
         assert_eq!(parse_range("2@180, 1", 6).unwrap(), vec![1, 0]);
+    }
+
+    #[test]
+    fn page_list_tidied() {
+        assert_eq!(tidy_page_list("6,7", 3), ("6, 7".to_string(), 4, false));
+        assert_eq!(tidy_page_list("6,", 2), ("6,".to_string(), 2, false));
+        assert_eq!(tidy_page_list("1, 2", 4), ("1, 2".to_string(), 4, false));
+        // Enter at the end applies the list, nothing is added
+        assert_eq!(tidy_page_list("1-4, 7\n", 7), ("1-4, 7".to_string(), 6, true));
+        // pasted lines
+        assert_eq!(tidy_page_list("6,7,8,1\n2@180\n3@180", 0).0, "6, 7, 8, 1, 2@180, 3@180");
+        assert_eq!(tidy_page_list("6,\n7", 0).0, "6, 7");
+        let long = "6,7,8,1,6,7,8,1,5@180,4@180,3@180,2@180,5@180,4@180,3@180,2@180";
+        let (t, _, _) = tidy_page_list(long, 0);
+        assert_eq!(parse_range_turns(&t, 8).unwrap(), parse_range_turns(long, 8).unwrap());
     }
 
     #[test]

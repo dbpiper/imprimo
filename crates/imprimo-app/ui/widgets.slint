@@ -538,6 +538,108 @@ export component Switch inherits Rectangle {
 }
 
 // One line of text.
+// A typed page list after tidying (see `ListEdit.tidy`).
+export struct Tidied {
+    text: string,
+    caret: int,  // byte offset
+    accept: bool, // a line break was typed: apply the list
+}
+
+// A list typed in one field (pages "1-4, 7, 2@180"): a long list wraps between its items and
+// the field grows up to `max-lines`, then scrolls; the grip in the bottom-right corner makes it
+// taller or lower by hand (the dragged height stays). Enter applies the list instead of a new
+// line; `tidy` puts a space after commas (where the text may wrap) and joins pasted lines.
+export component ListEdit inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    in property <int> max-lines: 4;
+    out property <bool> has-focus: ti.has-focus;
+    callback accepted(string);
+    pure callback tidy(string, int) -> Tidied;
+    property <length> pad: 5px;
+    // one line of text, from the font's own metrics
+    property <length> line: ti.font-metrics.ascent - ti.font-metrics.descent;
+    property <length> manual: 0px;
+    property <length> auto-h: max(Theme.h, min(ti.preferred-height, root.max-lines * root.line) + 2 * root.pad);
+    height: max(root.auto-h, root.manual);
+    vertical-stretch: 0;
+    min-width: 50px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    background: root.enabled ? Theme.control : Theme.control.with-alpha(0.5);
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : Theme.border;
+    clip: true;
+    public function focus-input() {
+        ti.focus();
+    }
+    if ti.text == "" && !ti.has-focus: Text {
+        x: 8px;
+        y: root.pad;
+        width: parent.width - 16px;
+        height: root.line;
+        text: root.placeholder-text;
+        color: Theme.text-faint;
+        font-size: Theme.font;
+        overflow: elide;
+    }
+    fl := Flickable {
+        x: 8px;
+        y: root.pad;
+        width: parent.width - 20px;
+        height: parent.height - 2 * root.pad;
+        content-height: max(ti.preferred-height, self.height);
+        ti := TextInput {
+            width: fl.width;
+            height: max(self.preferred-height, fl.height);
+            single-line: false;
+            wrap: word-wrap;
+            color: root.enabled ? Theme.text : Theme.text-faint;
+            font-size: Theme.font;
+            enabled: root.enabled;
+            selection-background-color: Theme.accent.with-alpha(0.45);
+            selection-foreground-color: Theme.text;
+            edited => {
+                let r = root.tidy(self.text, self.cursor-position-byte-offset);
+                if r.text != self.text {
+                    self.text = r.text;
+                    self.set-selection-offsets(r.caret, r.caret);
+                }
+                if r.accept {
+                    root.accepted(self.text);
+                }
+            }
+        }
+    }
+    // the grip: drag to make the field taller (or lower, down to what the text needs)
+    grip := TouchArea {
+        x: parent.width - 13px;
+        y: parent.height - 13px;
+        width: 13px;
+        height: 13px;
+        enabled: root.enabled;
+        mouse-cursor: ns-resize;
+        moved => {
+            if self.pressed {
+                root.manual = clamp(root.height + self.mouse-y - self.pressed-y, Theme.h, 400px);
+            }
+        }
+        double-clicked => { root.manual = 0px; }
+        Path {
+            x: 3px;
+            y: 3px;
+            width: 7px;
+            height: 7px;
+            viewbox-width: 7;
+            viewbox-height: 7;
+            commands: "M 7 0 L 0 7 M 7 3.5 L 3.5 7";
+            stroke: grip.has-hover || grip.pressed ? Theme.text-dim : Theme.text-faint;
+            stroke-width: 1px;
+        }
+    }
+}
+
 export component LineEdit inherits Rectangle {
     in-out property <string> text <=> ti.text;
     in property <string> placeholder-text;

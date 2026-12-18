@@ -1,7 +1,7 @@
 // Imprimo main window: panel with the steps on the left, preview on the right.
 
 import { Palette } from "std-widgets.slint";
-import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, ToolBoxButton, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, Tabs, ScrollView, CheckItem, CheckList, IssueItem } from "widgets.slint";
+import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, ToolBoxButton, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem } from "widgets.slint";
 
 import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
 
@@ -645,6 +645,7 @@ export component AppWindow inherits Window {
     in property <Box4> piece-hover;
     in property <Box4> join-pick;        // the panel picked for swapping (joined pages)
     in property <bool> join-pick-on;
+    pure callback tidy-list(string, int) -> Tidied;
     callback join-toggled();
     callback join-preset(int);
     in property <string> piece-label;
@@ -2413,13 +2414,23 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                         }
                         Hint { text: root.st.mode-hint; }
-                        Row {
-                            label: T.t("pages");
-                            label-width: 60px;
-                            LineEdit {
+                        // the label stays at the first line when a long list wraps
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: start;
+                                Label {
+                                    text: T.t("pages");
+                                    width: 60px;
+                                    height: Theme.h;
+                                    overflow: elide;
+                                }
+                            }
+                            ListEdit {
                                 text <=> root.form.range;
                                 enabled: root.st.range-enabled;
                                 placeholder-text: T.t("pages_ph");
+                                tidy(t, c) => { root.tidy-list(t, c) }
                                 accepted => { root.changed(); }
                                 changed has-focus => { if !self.has-focus { root.changed(); } }
                             }

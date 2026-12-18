@@ -416,6 +416,10 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     on!(on_changed, |ui, a| a.changed(&ui));
+    ui.on_tidy_list(|text, caret| {
+        let (text, caret, accept) = imprimo_core::tidy_page_list(&text, caret.max(0) as usize);
+        Tidied { text: text.into(), caret: caret as i32, accept }
+    });
     on!(on_join_toggled, |ui, a| a.join_toggled(&ui));
     on!(on_join_preset, |ui, a, i: i32| a.join_preset(&ui, i.max(0) as usize));
     on!(on_numbering_on, |ui, a| a.numbering_on(&ui));
@@ -1218,7 +1222,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 // a page list with pages turned upside down (IMPRIMO_DEBUG_RANGE)
                 "range" => {
                     let mut f = ui.get_form();
-                    f.range = std::env::var("IMPRIMO_DEBUG_RANGE").unwrap_or_default().into();
+                    let r = std::env::var("IMPRIMO_DEBUG_RANGE").unwrap_or_default();
+                    f.range = imprimo_core::tidy_page_list(&r, 0).0.into();
                     ui.set_form(f);
                     with_app(|a| a.changed(&ui));
                 }
