@@ -1,5 +1,5 @@
-IMPRIMO RS {V} for macOS (test version of the Rust port, Apple Silicon + Intel, macOS 11 or newer)
-==================================================================================================
+IMPRIMO {V} for macOS (Apple Silicon + Intel, macOS 11 or newer)
+================================================================
 
 Install
 -------
