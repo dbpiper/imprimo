@@ -75,4 +75,6 @@ jobs:
         with:
           name: Imprimo-${{ matrix.name }}
           path: dist/
+          # the zips go to the release and Dropbox right after the build; keep storage low
+          retention-days: 3
           if-no-files-found: error
