@@ -413,8 +413,24 @@ pub fn report(ui: &AppWindow) {
 
 pub const LATEST_URL: &str = "https://imprimo-imposition.github.io/imprimo/latest.json";
 
-fn version_tuple(v: &str) -> Vec<u32> {
-    v.trim().trim_start_matches('v').split('.').map(|p| p.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0)).collect()
+/// Sortable version: the numbers, then whether it is final, then the beta's number –
+/// 0.9.0-beta.13 < 0.9.0 < 0.9.1-beta.1 < 0.9.1.
+fn version_key(v: &str) -> (Vec<u32>, bool, Vec<u32>) {
+    let nums = |s: &str| -> Vec<u32> { s.split('.').filter_map(|p| p.parse().ok()).collect() };
+    let (main, pre) = v.trim().trim_start_matches('v').split_once('-').unwrap_or((v.trim().trim_start_matches('v'), ""));
+    (nums(main), pre.is_empty(), nums(pre))
+}
+
+/// The package for this system in latest.json. Linux on ARM64 has its own key; without it the
+/// release page opens (never the x86_64 package).
+fn download_url(info: &serde_json::Value, os: &str, arch: &str) -> String {
+    let key = match (os, arch) {
+        ("windows", _) => "win",
+        ("macos", _) => "mac",
+        (_, "aarch64") => "linux-arm64",
+        _ => "linux",
+    };
+    info["downloads"][key].as_str().or(info["page"].as_str()).unwrap_or(WEBSITE).to_string()
 }
 
 /// latest.json with the system curl (Windows 10/11, macOS and Linux have it) – one plain
@@ -491,7 +507,7 @@ fn update_result(res: Result<serde_json::Value, String>, auto: bool) {
         }
     };
     let latest = info["version"].as_str().unwrap_or("0").to_string();
-    if version_tuple(&latest) <= version_tuple(VERSION) {
+    if version_key(&latest) <= version_key(VERSION) {
         if !auto {
             dialogs::info(&tf("upd_current", &[("v", &VERSION)]));
         }
@@ -506,14 +522,7 @@ fn update_result(res: Result<serde_json::Value, String>, auto: bool) {
         .or(info["notes"]["en"].as_array())
         .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| format!("• {s}"))).collect())
         .unwrap_or_default();
-    let key = if cfg!(windows) {
-        "win"
-    } else if cfg!(target_os = "macos") {
-        "mac"
-    } else {
-        "linux"
-    };
-    let url = info["downloads"][key].as_str().or(info["page"].as_str()).unwrap_or(WEBSITE).to_string();
+    let url = download_url(&info, std::env::consts::OS, std::env::consts::ARCH);
     let msg = format!(
         "{}\n\n{}\n\n{}",
         strip_tags(&tf("upd_new", &[("v", &latest), ("cur", &VERSION)])),
@@ -534,4 +543,29 @@ fn update_result(res: Result<serde_json::Value, String>, auto: bool) {
             with_app(|a| a.store.set("updates/skipped", latest.clone()));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{download_url, version_key};
+
+    #[test]
+    fn versions_in_order() {
+        let v = ["0.8.1", "0.9.0-beta.2", "0.9.0-beta.13", "0.9.0", "0.9.1-beta.1", "0.9.1", "0.10.0", "1.0.0"];
+        for w in v.windows(2) {
+            assert!(version_key(w[0]) < version_key(w[1]), "{} < {}", w[0], w[1]);
+        }
+        assert_eq!(version_key("v0.9.0"), version_key("0.9.0"));
+    }
+
+    #[test]
+    fn download_for_the_system() {
+        let mut info = serde_json::json!({"page": "P", "downloads": {"win": "W", "mac": "M", "linux": "L", "linux-arm64": "A"}});
+        assert_eq!(download_url(&info, "windows", "x86_64"), "W");
+        assert_eq!(download_url(&info, "macos", "aarch64"), "M");
+        assert_eq!(download_url(&info, "linux", "x86_64"), "L");
+        assert_eq!(download_url(&info, "linux", "aarch64"), "A");
+        info["downloads"].as_object_mut().unwrap().remove("linux-arm64");
+        assert_eq!(download_url(&info, "linux", "aarch64"), "P");
+    }
 }
