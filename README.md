@@ -1,6 +1,6 @@
-# Imprimo 0.9 (beta)
+# Imprimo 0.9
 
-Imposition of print-ready PDFs for Windows, macOS and Linux – business cards, labels, booklets,
+Imposition of print-ready PDFs for macOS, Windows and Linux (x86_64 and ARM64) – business cards, labels, booklets,
 signatures, cut & stack, posters, gang runs – with PDF/X export, preflight, separations and extra
 layers (varnish, white, die-cut, foil).
 
@@ -23,13 +23,22 @@ The user interface is in Slovak and English (*Settings → Language*).
   reminder to print a proof sheet.
 - **Print run and paper** – sheets to prepare with make-ready and overs, clicks, spare pieces.
 - **Tools panel** – Select (V), Hand (H), Measure (M, Shift keeps the angle) and Zoom (Z).
+- **Job tabs** – every PDF or project in its own tab with its own settings.
 - **Numbered tickets** – any number of numbers per piece, placed by clicking in the preview, own color
-  (white, CMYK, spot), size, rotation and alignment.
+  (white, CMYK, spot), a frame with fill and outline, turned by any angle by dragging past a corner.
+- **Folders from single pages** – pages exported panel by panel (a menu of 6 pages 140 × 297 mm) are
+  joined into one product of 2 – 4 panels in print order, with creases at the joins.
+- **Page list with turns** – `6-8,1,6-8,1,2-5@180,2-5@180` turns pages upside down in their place
+  (tracts printed heads together); a preset can keep the page list.
+- **Text to outlines** on export, for print shops that want no fonts in the PDF.
 - **Page edits** (blank, duplicate, rotate, move, append PDFs) and **projects** (`.imprimo`).
 - **Hot folder** and **batch processing**, **best sheet** finder, **back-side correction** with a
   calibration sheet, **CMYK control strip**.
 - **Beginner guide** “What are you printing?”, first-start tips, keyboard shortcuts (`?`),
-  warnings shown right on the pages.
+  warnings shown right on the pages, notices and questions inside Imprimo's window.
+
+The downloads are not signed with a certificate yet: on macOS, after the first try to start
+Imprimo, click *Open Anyway* in *System Settings → Privacy & Security*; on Windows click *More info → Run anyway*.
 
 ## Features
 

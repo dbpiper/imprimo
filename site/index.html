@@ -3,9 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+<meta name="description" content="Imprimo – vyraďovanie PDF pre tlač: vizitky, brožúry, skladačky s bigom, číslované vstupenky, plagáty po dieloch, gang run. Zadarmo pre macOS, Windows a Linux. / PDF imposition for print, free for macOS, Windows and Linux.">
+<meta property="og:title" content="Imprimo – vyraďovanie PDF pre tlač">
+<meta property="og:description" content="Vizitky, brožúry, skladačky s bigom, vstupenky a plagáty – zadarmo pre macOS, Windows a Linux.">
+<meta property="og:image" content="https://imprimo-imposition.github.io/imprimo/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <title>Imprimo – vyraďovanie PDF na tlač</title>
-<link rel="icon" href="img/icon.png">
+<link rel="icon" type="image/png" href="img/icon.png">
+<link rel="apple-touch-icon" href="img/icon-512.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,600;112,800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -222,7 +230,7 @@ h2 { font-weight: 800; font-size: clamp(30px, 4.2vw, 50px); line-height: 1.05; m
 .term .textlink { display: inline-block; margin-top: 8px; font-size: 15px; }
 .term:target h3 { color: var(--accent-text); }
 /* glossary icons: rounded tiles and thin lines like the icons in the app; CMYK only where
-   the colour explains the term (bleed, registration, gang run) */
+   the color explains the term (bleed, registration, gang run) */
 .ic-tile { width: 72px; height: 72px; border-radius: 16px; background: var(--sheet); border: 1px solid var(--rule); display: grid; place-items: center; }
 .ic-tile svg { width: 44px; height: 44px; }
 .ic-tile svg * { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -254,6 +262,8 @@ h2 { font-weight: 800; font-size: clamp(30px, 4.2vw, 50px); line-height: 1.05; m
 .plat a.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .plat svg { width: 26px; height: 26px; }
 .plat b { font-size: 16px; }
+.dl .first { max-width: 640px; margin: 14px auto 0; color: var(--dim); font-size: 13px; text-align: center; }
+.dl .note a, .dl .first a { color: var(--accent-text); }
 .plat small { font: 400 12px var(--mono); opacity: .75; }
 .dl .note { color: var(--faint); font-size: 13px; margin-top: 18px; position: relative; }
 .dl .disclaimer { color: var(--faint); font-size: 12.5px; line-height: 1.5; max-width: 640px; margin: 14px auto 0; position: relative; }
@@ -311,7 +321,7 @@ footer a:hover { color: var(--text); }
 </header>
 
 <section class="hero">
-  <span class="pill"><span lang="sk">Nové · Imprimo 0.9 beta</span><span lang="en">New · Imprimo 0.9 beta</span></span>
+  <span class="pill"><span lang="sk">Nové · Imprimo 0.9</span><span lang="en">New · Imprimo 0.9</span></span>
   <h1><span lang="sk">Vyraďovanie PDF <span class="grad">pre tlač</span></span><span lang="en">PDF imposition <span class="grad">for print</span></span></h1>
   <p class="lead"><span lang="sk">Vizitky, brožúry, vstupenky aj plagáty – rozmiestnené na tlačový hárok, skontrolované a pripravené ako PDF/X. Pre študentov aj tlačiarne.</span><span lang="en">Business cards, booklets, tickets and posters – laid out on the press sheet, checked and ready as PDF/X. For students and print shops alike.</span></p>
   <div class="cta">
@@ -333,7 +343,7 @@ footer a:hover { color: var(--text); }
 
 <div class="wrap">
   <div class="stats">
-    <div class="stat"><b>24</b><span lang="sk">vizitiek 90 × 50 na hárok SRA3</span><span lang="en">business cards 90 × 50 per SRA3 sheet</span></div>
+    <div class="stat"><b>100 %</b><span lang="sk">vektor – písma, CMYK aj priame farby ostanú nezmenené</span><span lang="en">vector – fonts, CMYK and spot colors stay unchanged</span></div>
     <div class="stat"><b>7</b><span lang="sk">režimov vyraďovania</span><span lang="en">imposition modes</span></div>
     <div class="stat"><b>12</b><span lang="sk">lekcií so vzorovými PDF</span><span lang="en">lessons with sample PDFs</span></div>
     <div class="stat"><b>0 €</b><span lang="sk">slobodný softvér, GPL-3.0</span><span lang="en">free software, GPL-3.0</span></div>
@@ -348,7 +358,7 @@ footer a:hover { color: var(--text); }
       <article class="card big c-m">
         <div class="ic m"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></div>
         <h3><span lang="sk">Separácie a nános farby</span><span lang="en">Separations and ink coverage</span></h3>
-        <p><span lang="sk">Každá platňa CMYK aj priama farba zvlášť, pokrytie hárku a miesta, kde je nános nad limitom papiera.</span><span lang="en">Every CMYK plate and spot colour on its own, sheet coverage and the places where the ink goes over the paper's limit.</span></p>
+        <p><span lang="sk">Každá platňa CMYK aj priama farba zvlášť, pokrytie hárku a miesta, kde je nános nad limitom papiera.</span><span lang="en">Every CMYK plate and spot color on its own, sheet coverage and the places where the ink goes over the paper's limit.</span></p>
         <div class="shot"><img lang="sk" src="img/sk/c-seps.webp" alt="" loading="lazy"><img lang="en" src="img/en/c-seps.webp" alt="" loading="lazy"></div>
       </article>
       <article class="card big c-v">
@@ -365,7 +375,7 @@ footer a:hover { color: var(--text); }
       <article class="card m">
         <div class="ic y"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg></div>
         <h3><span lang="sk">Číslovanie vstupeniek</span><span lang="en">Numbered tickets</span></h3>
-        <p><span lang="sk">Čísla klikom priamo v náhľade – vlastná farba (aj biela či priama), veľkosť a otočenie, po rezaní po poradí.</span><span lang="en">Place the numbers with a click in the preview – own colour (white or spot too), size and rotation, in order after cutting.</span></p>
+        <p><span lang="sk">Čísla klikom priamo v náhľade, otočené o ľubovoľný uhol, aj s rámčekom – vlastná farba (aj biela či priama), po rezaní po poradí.</span><span lang="en">Place the numbers with a click in the preview, turned by any angle, with a frame if you like – own color (white or spot too), in order after cutting.</span></p>
       </article>
       <article class="card m">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="m15 13-3 3-3-3"/></svg></div>
@@ -380,11 +390,26 @@ footer a:hover { color: var(--text); }
       <article class="card m">
         <div class="ic c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/></svg></div>
         <h3><span lang="sk">Úpravy strán a projekty</span><span lang="en">Page edits and projects</span></h3>
-        <p><span lang="sk">Prázdna strana, duplikovať, otočiť, presunúť ťahaním. Celú zákazku uložíš ako projekt .imprimo.</span><span lang="en">Insert blanks, duplicate, rotate, drag to reorder. Save the whole job as an .imprimo project.</span></p>
+        <p><span lang="sk">Prázdna strana, duplikovať, otočiť, presunúť ťahaním, v zozname strán aj hore nohami (2@180). Celú zákazku uložíš ako projekt .imprimo.</span><span lang="en">Insert blanks, duplicate, rotate, drag to reorder, or turn pages upside down in the page list (2@180). Save the whole job as an .imprimo project.</span></p>
+      </article>
+      <article class="card m">
+        <div class="ic y"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h6v16H3z"/><path d="M9 4h6v16H9z"/><path d="M15 4h6v16h-6z"/></svg></div>
+        <h3><span lang="sk">Skladačky zo samostatných strán</span><span lang="en">Folders from single pages</span></h3>
+        <p><span lang="sk">Menu z InDesignu po plochách? Imprimo ich spojí do jedného produktu (napr. A3 na tri), v poradí na tlač a s bigmi na spojoch.</span><span lang="en">A menu exported panel by panel? Imprimo joins the pages into one product (e.g. A3 folded in three), in print order, with creases at the joins.</span></p>
+      </article>
+      <article class="card m">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M2 11h20"/><path d="M6 7V4h7v3"/></svg></div>
+        <h3><span lang="sk">Viac zákaziek v kartách</span><span lang="en">Several jobs in tabs</span></h3>
+        <p><span lang="sk">Každé PDF vo vlastnej karte s vlastným nastavením – prepínaš medzi zákazkami ako v prehliadači.</span><span lang="en">Every PDF in its own tab with its own settings – switch between jobs like in a browser.</span></p>
+      </article>
+      <article class="card m">
+        <div class="ic c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></div>
+        <h3><span lang="sk">Text do kriviek</span><span lang="en">Text to outlines</span></h3>
+        <p><span lang="sk">Pri exporte premení písmo na krivky, ak tlačiareň nechce písma v PDF. Grafika ostáva vektorová.</span><span lang="en">Turns text into outlines on export when a print shop wants no fonts in the PDF. The artwork stays vector.</span></p>
       </article>
       <article class="card m">
         <div class="ic m"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="9" width="4" height="6"/><rect x="7" y="9" width="4" height="6"/><rect x="12" y="9" width="4" height="6"/><rect x="17" y="9" width="5" height="6"/></svg></div>
-        <h3><span lang="sk">Kontrolný pruh a korekcia rubu</span><span lang="en">Colour bar and back-side correction</span></h3>
+        <h3><span lang="sk">Kontrolný pruh a korekcia rubu</span><span lang="en">Color bar and back-side correction</span></h3>
         <p><span lang="sk">Pruh CMYK na meranie farieb a doladenie posunu rubu podľa kalibračného hárku.</span><span lang="en">A CMYK control strip for measuring, and fine-tuning the back side's offset with a calibration sheet.</span></p>
       </article>
     </div>
@@ -394,12 +419,12 @@ footer a:hover { color: var(--text); }
   <section class="sec" id="funkcie">
     <div class="eyebrow"><span lang="sk">Funkcie</span><span lang="en">Features</span></div>
     <h2><span lang="sk">Od vizitky po plagát – všetko na jednom hárku</span><span lang="en">From a business card to a poster – all on one sheet</span></h2>
-    <p class="intro"><span lang="sk">Strany sa vkladajú ako vektorové objekty: písma, CMYK, priame farby aj prechody ostanú presne také, aké boli. Nič sa nerastruje.</span><span lang="en">Pages are placed as vector objects: fonts, CMYK, spot colours and gradients stay exactly as they were. Nothing is rasterized.</span></p>
+    <p class="intro"><span lang="sk">Strany sa vkladajú ako vektorové objekty: písma, CMYK, priame farby aj prechody ostanú presne také, aké boli. Nič sa nerastruje.</span><span lang="en">Pages are placed as vector objects: fonts, CMYK, spot colors and gradients stay exactly as they were. Nothing is rasterized.</span></p>
     <div class="feat">
       <div class="f"><h3><i class="dot" style="background:var(--c)"></i><span lang="sk">Opakovanie a gang run</span><span lang="en">Step & repeat and gang runs</span></h3><p><span lang="sk">Najviac kusov na hárok, aj viac zákaziek naraz – miesta sa rozdelia podľa nákladu.</span><span lang="en">The most pieces per sheet, even several jobs at once – slots shared out by quantity.</span></p><div class="ex">A 100 · B 250 · C 50 → 17</div></div>
       <div class="f"><h3><i class="dot" style="background:var(--m)"></i><span lang="sk">Brožúry V1</span><span lang="en">Saddle-stitched booklets</span></h3><p><span lang="sk">Poradie strán pre väzbu, posun (creep) a animácia skladania.</span><span lang="en">Page order for binding, creep and a folding animation.</span></p><div class="ex">12 · 1 | 2 · 11</div></div>
       <div class="f"><h3><i class="dot" style="background:var(--y)"></i><span lang="sk">Zložky V2 a obálka</span><span lang="en">Signatures and cover</span></h3><p><span lang="sk">Zložky po 4–32 stranách, frézovanie, znášacie značky a obálka s chrbtom.</span><span lang="en">Signatures of 4–32 pages, milling, collation marks and a cover with spine.</span></p><div class="ex">48 = 6 × 8</div></div>
-      <div class="f"><h3><i class="dot" style="background:var(--m)"></i><span lang="sk">Bigovanie</span><span lang="en">Creasing</span></h3><p><span lang="sk">Bigy podľa predvoľby alebo z PDF vo farbe Crease, so značkami na okraji hárku.</span><span lang="en">Creases from a preset or from the Crease colour in the PDF, with marks at the sheet edge.</span></p><div class="ex">100 / 100 / 97 mm</div></div>
+      <div class="f"><h3><i class="dot" style="background:var(--m)"></i><span lang="sk">Bigovanie</span><span lang="en">Creasing</span></h3><p><span lang="sk">Bigy podľa predvoľby, z PDF vo farbe Crease alebo na spojoch plôch skladačky, so značkami na okraji hárku.</span><span lang="en">Creases from a preset, from the Crease color in the PDF or at the joins of a folder’s panels, with marks at the sheet edge.</span></p><div class="ex">100 / 100 / 97 mm</div></div>
       <div class="f"><h3><i class="dot" style="background:var(--c)"></i><span lang="sk">Plagát po dieloch</span><span lang="en">Posters in pieces</span></h3><p><span lang="sk">Veľká strana rozdelená na A4 alebo A3 s prekryvom na lepenie a mapkou.</span><span lang="en">A big page split into A4 or A3 pieces with a glue overlap and a map.</span></p><div class="ex">A2 → 8 × A4</div></div>
       <div class="f"><h3><i class="dot" style="background:var(--y)"></i>Cut & stack</h3><p><span lang="sk">Číslované vstupenky a poukážky – po rezaní a stohovaní idú čísla po poradí.</span><span lang="en">Numbered tickets and vouchers – in order after cutting and stacking.</span></p><div class="ex">Nº 00001 → 00500</div></div>
       <div class="f"><h3><i class="dot" style="background:var(--c)"></i><span lang="sk">Spadávka</span><span lang="en">Bleed</span></h3><p><span lang="sk">Chýbajúcu spadávku doplní zrkadlením alebo natiahnutím okraja.</span><span lang="en">Missing bleed is made by mirroring or stretching the page edge.</span></p><div class="ex">0 → 3 mm</div></div>
@@ -421,12 +446,13 @@ footer a:hover { color: var(--text); }
       <article class="card">
         <div class="ic c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg></div>
         <h3><span lang="sk">Tlačiarne a firmy</span><span lang="en">Print shops</span></h3>
-        <p><span lang="sk">Sledovaný priečinok, hromadné spracovanie, náklad s makulatúrou, separácie a príkazový riadok. Bez licencií na stroj.</span><span lang="en">Hot folder, batch processing, print run with waste, separations and a command line. No per-seat licences.</span></p>
+        <p><span lang="sk">Sledovaný priečinok, hromadné spracovanie, náklad s makulatúrou, separácie a príkazový riadok. Bez licencií na stroj.</span><span lang="en">Hot folder, batch processing, print run with waste, separations and a command line. No per-seat licenses.</span></p>
       </article>
       <article class="card">
         <div class="ic m"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg></div>
         <h3><span lang="sk">Grafici</span><span lang="en">Designers</span></h3>
         <p><span lang="sk">Paleta Crease, CutContour, Varnish (.ase) pre Illustrator, InDesign a Affinity. PDF, ktoré tlačiareň vytlačí bez otázok.</span><span lang="en">A Crease, CutContour, Varnish palette (.ase) for Illustrator, InDesign and Affinity. PDFs the printer prints without questions.</span></p>
+        <a class="textlink" href="https://github.com/imprimo-imposition/imprimo/tree/main/spot-colors"><span lang="sk">Paleta spotových farieb (.ase) →</span><span lang="en">Spot color palette (.ase) →</span></a>
       </article>
     </div>
     <div class="split">
@@ -578,13 +604,15 @@ footer a:hover { color: var(--text); }
   <section class="dl" id="stiahnut">
     <img class="app" src="img/icon.png" alt="">
     <h2><span lang="sk">Stiahni Imprimo</span><span lang="en">Get Imprimo</span></h2>
-    <p class="intro"><span lang="sk">Rozbaľ a spusti – nič sa neinštaluje. Verzia 0.9 je beta: skúšaj, hľadaj chyby a pošli nám ich.</span><span lang="en">Unzip and run – nothing to install. Version 0.9 is a beta: try it, find bugs and send them to us.</span></p>
+    <p class="intro"><span lang="sk">Verzia 0.9.0 · rozbaľ a spusti – nič sa neinštaluje.</span><span lang="en">Version 0.9.0 · unzip and run – nothing to install.</span></p>
     <div class="plat">
-      <a class="primary" href="#"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 2.9-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.8zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3z"/></svg><b>macOS</b><small>11+ · Apple Silicon / Intel</small></a>
-      <a href="#"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.6v7H3zM11.3 4.5 21 3v8.6h-9.7zM3 12.4h7.4v7L3 18.4zM11.3 12.4H21V21l-9.7-1.4z"/></svg><b>Windows</b><small>10 / 11 · x64</small></a>
-      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c2 0 3 2 3 4.5 0 1.3.6 2.3 1.4 3.4C18 13 19 15 19 17c0 2-1.6 3-3.5 3H8.5C6.6 20 5 19 5 17c0-2 1-4 2.6-6.1.8-1.1 1.4-2.1 1.4-3.4C9 5 10 3 12 3z"/><circle cx="10.5" cy="8" r=".6" fill="currentColor"/><circle cx="13.5" cy="8" r=".6" fill="currentColor"/></svg><b>Linux</b><small>x86_64 · X11</small></a>
+      <a class="primary" data-os="mac" data-goatcounter-click="download-mac" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.0/Imprimo-0.9.0-macOS.zip"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 2.9-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.8zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3z"/></svg><b>macOS</b><small>11+ · Apple Silicon / Intel</small></a>
+      <a data-os="win" data-goatcounter-click="download-win" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.0/Imprimo-0.9.0-windows.zip"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.6v7H3zM11.3 4.5 21 3v8.6h-9.7zM3 12.4h7.4v7L3 18.4zM11.3 12.4H21V21l-9.7-1.4z"/></svg><b>Windows</b><small>10 / 11 · x64</small></a>
+      <a data-os="linux" data-goatcounter-click="download-linux" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.0/Imprimo-0.9.0-linux-x86_64.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c2 0 3 2 3 4.5 0 1.3.6 2.3 1.4 3.4C18 13 19 15 19 17c0 2-1.6 3-3.5 3H8.5C6.6 20 5 19 5 17c0-2 1-4 2.6-6.1.8-1.1 1.4-2.1 1.4-3.4C9 5 10 3 12 3z"/><circle cx="10.5" cy="8" r=".6" fill="currentColor"/><circle cx="13.5" cy="8" r=".6" fill="currentColor"/></svg><b>Linux</b><small>x86_64 · X11</small></a>
     </div>
-    <div class="note"><span lang="sk">Zdrojový kód a všetky verzie sú na GitHube.</span><span lang="en">Source code and all versions are on GitHub.</span></div>
+    <div class="note"><span lang="sk">Linux ARM64 (Raspberry Pi 5, ARM notebooky): <a data-goatcounter-click="download-linux-arm" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.0/Imprimo-0.9.0-linux-arm64.zip">stiahnuť</a> · zdrojový kód a všetky verzie sú na <a href="https://github.com/imprimo-imposition/imprimo/releases">GitHube</a>.</span><span lang="en">Linux ARM64 (Raspberry Pi 5, ARM laptops): <a data-goatcounter-click="download-linux-arm" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.0/Imprimo-0.9.0-linux-arm64.zip">download</a> · source code and all versions are on <a href="https://github.com/imprimo-imposition/imprimo/releases">GitHub</a>.</span></div>
+    <p class="first"><span lang="sk"><b>Prvé spustenie:</b> Imprimo zatiaľ nie je podpísané certifikátom. Na macOS po prvom pokuse o spustenie klikni v Nastaveniach systému → Súkromie a bezpečnosť na „Otvoriť napriek tomu“, na Windows klikni pri upozornení na Ďalšie informácie → Spustiť aj tak.</span><span lang="en"><b>First start:</b> Imprimo is not signed with a certificate yet. On macOS, after the first try to start it, click “Open Anyway” in System Settings → Privacy &amp; Security; on Windows click More info → Run anyway in the warning.</span></p>
+    <p class="first"><span lang="sk">Chybu nahlásiš cez Pomocník → Nahlásiť problém alebo <a href="https://github.com/imprimo-imposition/imprimo/issues">na GitHube</a>. Predchádzajúca verzia <a href="https://github.com/imprimo-imposition/imprimo/releases/tag/v0.8.1">0.8.1</a> ostáva na stiahnutie.</span><span lang="en">Report a bug via Help → Report a problem or <a href="https://github.com/imprimo-imposition/imprimo/issues">on GitHub</a>. The previous version <a href="https://github.com/imprimo-imposition/imprimo/releases/tag/v0.8.1">0.8.1</a> stays available.</span></p>
     <p class="disclaimer"><span lang="sk">Imprimo pripravuje PDF čo najpresnejšie, no poskytuje sa tak, ako je – bez záruky. Za výsledok tlače zodpovedá ten, kto PDF tlačí: pred tlačou celého nákladu vždy skontroluj vyradené PDF a skúšobný hárok. Autor nezodpovedá za škody ani náklady, ktoré vzniknú pri tlači alebo dokončovaní.</span><span lang="en">Imprimo prepares PDFs as accurately as it can, but it is provided as is, without warranty. Whoever prints the PDF is responsible for the result: always check the imposed PDF and a proof sheet before printing the full run. The author accepts no liability for damage or costs arising from printing or finishing.</span></p>
   </section>
 
@@ -624,6 +652,7 @@ const ICON = {
   layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
   sheets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="14" rx="1"/><path d="M6 2h14a2 2 0 0 1 2 2v14"/></svg>',
   save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><path d="m9 15 2 2 4-4"/></svg>',
+  ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',
 };
@@ -636,10 +665,13 @@ const SLIDES = [
     en: ["Booklets", "Booklets and signatures", "Page order for binding, creep for thick booklets, a folding animation and a cover with spine."] },
   { icon: "layers", img: "s3-seps", bg: "bg-m", tabBg: "#e0187a",
     sk: ["Kontrola farieb", "Separácie a nános pred tlačou", "Platne CMYK aj priame farby, pokrytie a miesta s príliš veľkým nánosom – ešte pred tlačou."],
-    en: ["Colour check", "Separations and ink before printing", "CMYK plates and spot colours, coverage and places with too much ink – before anything is printed."] },
+    en: ["Color check", "Separations and ink before printing", "CMYK plates and spot colors, coverage and places with too much ink – before anything is printed."] },
   { icon: "sheets", img: "s4-all", bg: "bg-y", tabBg: "#f2c200", ink: "#1a1600",
     sk: ["Všetky hárky", "Celá zákazka na jeden pohľad", "Líc aj rub každého hárku, čísla strán a varovania priamo na stranách."],
     en: ["All sheets", "The whole job at a glance", "Front and back of every sheet, page numbers and warnings right on the pages."] },
+  { icon: "ticket", img: "s6-numbers", bg: "bg-violet", tabBg: "#7275f0",
+    sk: ["Číslovanie", "Číslované vstupenky", "Čísla priamo v náhľade – posunieš, zväčšíš a otočíš ich myšou, po rezaní idú po poradí."],
+    en: ["Numbering", "Numbered tickets", "Numbers right in the preview – move, resize and turn them with the mouse, in order after cutting."] },
   { icon: "save", img: "s5-save", bg: "bg-paper", tabBg: "#ece9e2", ink: "#1c1c1f",
     sk: ["Uloženie", "Súhrn pred uložením", "Aké súbory vzniknú, koľko hárkov pripraviť aj s makulatúrou a či je PDF v poriadku."],
     en: ["Saving", "A summary before saving", "Which files come out, how many sheets to prepare including waste, and whether the PDF is fine."] },
@@ -730,6 +762,16 @@ stage.addEventListener("touchend", (e) => {
 });
 setLang(store.get("lang") || ((navigator.language || "sk").toLowerCase().startsWith("sk") || (navigator.language || "").toLowerCase().startsWith("cs") ? "sk" : "en"));
 setPaused(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+// the download for the visitor's system first and highlighted
+(function () {
+  const ua = navigator.userAgent, os = /Windows/.test(ua) ? "win" : /Mac/.test(ua) ? "mac" : /Linux/.test(ua) ? "linux" : "";
+  const b = os && document.querySelector('.plat a[data-os="' + os + '"]');
+  if (b) { document.querySelectorAll(".plat a").forEach((a) => a.classList.toggle("primary", a === b)); b.parentNode.prepend(b); }
+})();
 </script>
+
+<!-- GoatCounter: privacy-friendly visit statistics, no cookies -->
+<script data-goatcounter="https://imprimo.goatcounter.com/count"
+        async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
