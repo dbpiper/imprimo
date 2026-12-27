@@ -28,6 +28,7 @@ export struct Form {
     gutter-x: float,
     gutter-y: float,
     creep: float,
+    creep-mode: int,     // shift | scale
     blanks: int,         // end | before_back
     sig-pages: int,      // auto | 4 | 8 | 16 | 32
     binding: int,        // perfect | sewn
@@ -680,6 +681,9 @@ export component AppWindow inherits Window {
     in property <[Thumb]> thumbs;
     in property <length> thumbs-height;
     in property <string> side-label: "–";
+    in property <int> sheet-count;
+    in property <string> creep-where;      // "Sheet 1 stays as it is, sheet 12 changes the most."
+    in property <string> creep-show;       // "Show sheet 12"
     in property <string> zoom-label: "–";
     in property <bool> can-prev;
     in property <bool> can-next;
@@ -832,6 +836,7 @@ export component AppWindow inherits Window {
     in property <length> sides-height;
     in-out property <int> side-tab: 0;          // left panel: 0 file + pages, 1 sheets
     callback side-clicked(int);
+    callback show-inner-sheet();
     callback side-tab-changed();
     in property <[Tick]> ruler-x;
     in property <[Tick]> ruler-y;
@@ -2561,6 +2566,34 @@ export component AppWindow inherits Window {
                             }
                         }
                         Hint { text: T.t("creep_tip"); }
+                        Row {
+                            label: T.t("creep_mode");
+                            SegText {
+                                items: [T.t("creep_shift"), T.t("creep_scale")];
+                                enabled: root.form.creep > 0;
+                                current: root.form.creep-mode;
+                                selected(i) => { root.form.creep-mode = i; root.changed(); }
+                            }
+                            Rectangle { }
+                        }
+                        Hint { text: root.form.creep-mode == 1 ? T.t("creep_scale_tip") : T.t("creep_shift_tip"); }
+                        // the outer sheet never changes: say where to look
+                        if root.form.creep > 0 && root.sheet-count > 1: VerticalLayout {
+                            spacing: 2px;
+                            Hint { text: root.creep-where; }
+                            HorizontalLayout {
+                                alignment: start;
+                                Text {
+                                    text: root.creep-show;
+                                    color: Theme.accent;
+                                    font-size: Theme.font-small;
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.show-inner-sheet(); }
+                                    }
+                                }
+                            }
+                        }
                         Row {
                             label: T.t("blanks");
                             ComboBox {

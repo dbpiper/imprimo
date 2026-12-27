@@ -17,11 +17,12 @@ pub struct Cell {
     pub w: f64, // cell size before rotation (page trim)
     pub h: f64,
     pub dx: f64, // content shift (creep)
+    pub sx: f64, // content width (creep by scaling), 1 = as it is
 }
 
 impl Cell {
     pub fn new(x: f64, y: f64, rot: i32, w: f64, h: f64) -> Cell {
-        Cell { x, y, rot, w, h, dx: 0.0 }
+        Cell { x, y, rot, w, h, dx: 0.0, sx: 1.0 }
     }
     pub fn size(&self) -> (f64, f64) {
         if self.rot == 90 || self.rot == 270 { (self.h, self.w) } else { (self.w, self.h) }
@@ -31,7 +32,8 @@ impl Cell {
         [self.x, self.y, self.x + cw, self.y + ch]
     }
     pub fn matrix(&self) -> Matrix {
-        compose(&card_rotation(self.rot, self.w, self.h), &translate(self.x + self.dx, self.y))
+        let m = compose(&card_rotation(self.rot, self.w, self.h), &[self.sx, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        compose(&m, &translate(self.x + self.dx, self.y))
     }
 }
 
@@ -755,9 +757,16 @@ fn plan_booklet(pages: &[usize], w: f64, h: f64, s: &Settings, bleed: f64) -> Re
     for k in 0..ss {
         let d = if ss > 1 { crp * k as f64 / (ss - 1) as f64 } else { 0.0 };
         let mut left = Cell::new(x0, y0, 0, w, h);
-        left.dx = d;
         let mut right = Cell::new(x0 + w, y0, 0, w, h);
-        right.dx = -d;
+        left.dx = d;
+        if s.creep_mode == "scale" {
+            // the spine edge stays, the outer edge comes in by d
+            left.dx = d.min(w / 2.0);
+            left.sx = 1.0 - left.dx / w;
+            right.sx = left.sx;
+        } else {
+            right.dx = -d;
+        }
         let entries = [(left, padded[p - 1 - 2 * k], padded[p - 2 - 2 * k]), (right, padded[2 * k], padded[2 * k + 1])];
         let mut new = sheet_sides(k + 1, &entries, sw, sh, s, bleed, true, FLIP_BOOK, &[x0 + w], &[]);
         let nos = [(p - 2 * k, 2 * k + 1), (p - 1 - 2 * k, 2 * k + 2)];
@@ -1026,5 +1035,56 @@ mod tests {
         assert!((x1 - it.trim[0]).abs() < 1e-6 && (y1 - it.trim[1]).abs() < 1e-6);
         let (a, _) = apply(&items[0].matrix, 0.0, 0.0);
         assert!((a - items[0].trim[0]).abs() < 1e-6);
+    }
+
+    /// Where the page edges land, measured from the fold: (spine edge, outer edge, height).
+    fn creep_edges(mode: &str, flip: &str) -> Vec<(f64, f64, f64)> {
+        let (w, h) = (mm(148.0), mm(210.0));
+        let infos: Vec<PageInfo> = (0..12).map(|i| PageInfo { index: i, pdf_page: i, ..PageInfo::blank(w, h) }).collect();
+        let s = Settings {
+            mode: "booklet".into(),
+            sheet_w: 320.0,
+            sheet_h: 450.0,
+            duplex_flip: flip.into(),
+            creep: 2.0,
+            creep_mode: mode.into(),
+            ..Settings::default()
+        };
+        let plan = build_plan(&infos, &s, None).unwrap();
+        assert_eq!(plan.sides.len(), 6);
+        let mut out = vec![];
+        for side in &plan.sides {
+            let fold = side.folds_x[0];
+            for it in &side.items {
+                let (a, b) = (apply(&it.matrix, 0.0, 0.0), apply(&it.matrix, w, h));
+                let (da, db) = ((a.0 - fold).abs(), (b.0 - fold).abs());
+                // which page edge is at the spine: the one on the fold's side of the trim
+                let left = it.trim[0] + 1.0 < fold;
+                let upright = b.0 > a.0;
+                let (spine, outer) = if left == upright { (db, da) } else { (da, db) };
+                assert!((it.trim[2] - it.trim[0] - w).abs() < 1e-6, "the trim keeps its size");
+                out.push((spine, outer, (b.1 - a.1).abs()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn creep_by_scaling_keeps_the_spine() {
+        let (w, h) = (mm(148.0), mm(210.0));
+        for flip in ["long", "short"] {
+            // 3 sheets: 0, 1 and 2 mm; front and back, left and right page alike
+            for (i, (spine, outer, high)) in creep_edges("scale", flip).into_iter().enumerate() {
+                let d = mm((i / 4) as f64);
+                assert!(spine.abs() < 1e-6, "{flip} {i}: spine {spine}");
+                assert!((outer - (w - d)).abs() < 1e-6, "{flip} {i}: outer {outer}");
+                assert!((high - h).abs() < 1e-6);
+            }
+            // the shift as before: both edges move by d
+            for (i, (spine, outer, high)) in creep_edges("shift", flip).into_iter().enumerate() {
+                let d = mm((i / 4) as f64);
+                assert!((spine - d).abs() < 1e-6 && (outer - (w - d)).abs() < 1e-6 && (high - h).abs() < 1e-6);
+            }
+        }
     }
 }

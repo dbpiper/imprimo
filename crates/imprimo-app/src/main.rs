@@ -584,6 +584,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     on!(on_side_clicked, |ui, a, i: i32| a.side_clicked(&ui, i as usize));
+    on!(on_show_inner_sheet, |ui, a| a.show_inner_sheet(&ui));
     on!(on_side_tab_changed, |ui, a| {
         a.store.set("side_tab", ui.get_side_tab() as f64);
         a.request_sides(&ui);
@@ -1218,6 +1219,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     f.duplex = true;
                     ui.set_form(f);
                     with_app(|a| a.join_toggled(&ui));
+                }
+                // the link under the booklet's creep
+                "inner-sheet" => {
+                    with_app(|a| a.show_inner_sheet(&ui));
                 }
                 // a page list with pages turned upside down (IMPRIMO_DEBUG_RANGE)
                 "range" => {

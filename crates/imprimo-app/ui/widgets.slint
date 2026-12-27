@@ -948,6 +948,7 @@ export component Segmented inherits Rectangle {
 export component SegText inherits Rectangle {
     in property <[string]> items;
     in-out property <int> current;
+    in property <bool> enabled: true;
     callback selected(int);
     height: Theme.h;
     horizontal-stretch: 0;
@@ -956,6 +957,7 @@ export component SegText inherits Rectangle {
     border-color: Theme.border;
     background: Theme.control;
     clip: true;
+    opacity: root.enabled ? 1 : 0.45;
     HorizontalLayout {
         for it[i] in root.items: Rectangle {
             min-width: 36px;
@@ -973,7 +975,8 @@ export component SegText inherits Rectangle {
                 }
             }
             ta := TouchArea {
-                mouse-cursor: pointer;
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
                 clicked => {
                     if root.current != i {
                         root.current = i;

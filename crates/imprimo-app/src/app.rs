@@ -533,6 +533,7 @@ impl App {
             num_fields: if self.num_fields == vec![imprimo_core::settings::NumberField::default()] { vec![] } else { self.num_fields.clone() },
             slug: f.slug,
             creep: f.creep as f64,
+            creep_mode: pick(&["shift", "scale"], f.creep_mode),
             blanks: pick(&["end", "before_back"], if mode == "signatures" { f.sig_blanks } else { f.blanks }),
             page_range: f.range.to_string(),
             split_spreads: f.split,
@@ -637,6 +638,7 @@ impl App {
         self.show_num_fields(ui);
         f.slug = s.slug;
         f.creep = s.creep as f32;
+        f.creep_mode = idx(&["shift", "scale"], &s.creep_mode).unwrap_or(0);
         f.blanks = idx(&["end", "before_back"], &s.blanks).unwrap_or(0);
         f.sig_blanks = f.blanks;
         f.sig_pages = [0i64, 4, 8, 16, 32].iter().position(|v| *v == s.sig_pages).unwrap_or(0) as i32;
@@ -781,7 +783,7 @@ impl App {
         let rng = f.range.trim().to_string();
         st.s_mode = ss(combo(&modes, f.mode) + &if !rng.is_empty() && st.range_enabled { format!("{sep}{rng}") } else { String::new() });
         st.s_gang = ss(tf("sum_jobs", &[("n", &self.jobs.len())]));
-        st.s_booklet = ss(tf("sum_creep", &[("mm", &num(f.creep as f64))]));
+        st.s_booklet = ss(tf(if f.creep_mode == 1 && f.creep > 0.0 { "sum_creep_scale" } else { "sum_creep" }, &[("mm", &num(f.creep as f64))]));
         let sigp = [t("sig_auto"), "4".into(), "8".into(), "16".into(), "32".into()];
         let bind = [t("binding_perfect"), t("binding_sewn")];
         st.s_sig = ss(format!("{}{sep}{}", sigp.get(f.sig_pages as usize).cloned().unwrap_or_default(), bind.get(f.binding as usize).cloned().unwrap_or_default()));
@@ -2902,6 +2904,16 @@ impl App {
         }
     }
 
+    /// The booklet's innermost sheet, back side: the center spread, where creep shows the most.
+    pub fn show_inner_sheet(&mut self, ui: &AppWindow) {
+        let n = self.plan.as_ref().map(|p| p.sides.len()).unwrap_or(0);
+        if n > 0 && self.overview {
+            self.open_side(ui, n - 1);
+        } else if n > 0 {
+            self.side_clicked(ui, n - 1);
+        }
+    }
+
     // ------------------------------------------------------------ project
 
     pub fn set_dirty(&mut self, ui: &AppWindow, dirty: bool) {
@@ -4705,6 +4717,9 @@ impl App {
                 // "Sheet 1 / 2" and the front/back switch next to it
                 ui.set_side_label(ss(tf("sheet_label", &[("n", &sd.sheet_no), ("total", &p.n_sheets)])));
                 ui.set_side_back(sd.is_back);
+                ui.set_sheet_count(p.n_sheets as i32);
+                ui.set_creep_where(ss(tf("creep_where", &[("n", &p.n_sheets)])));
+                ui.set_creep_show(ss(tf("creep_show", &[("n", &p.n_sheets)])));
                 ui.set_sheet_has_back(p.sides.iter().any(|o| o.sheet_no == sd.sheet_no && o.is_back));
                 self.update_job_card(ui);
                 // frame the pages of this sheet side only (and remember it, so the old frames go)
@@ -4734,6 +4749,7 @@ impl App {
                 ui.set_can_save(false);
                 ui.set_side_label(ss("–"));
                 ui.set_side_back(false);
+                ui.set_sheet_count(0);
                 ui.set_sheet_has_back(false);
                 self.update_job_card(ui);
             }

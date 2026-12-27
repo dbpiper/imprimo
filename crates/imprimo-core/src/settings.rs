@@ -62,6 +62,9 @@ pub struct Settings {
     pub num_fields: Vec<NumberField>,
     pub slug: bool,
     pub creep: f64,
+    /// How the inner sheets make room for the creep: "shift" moves the page to the spine,
+    /// "scale" narrows it with the spine edge fixed (pictures across a spread stay whole)
+    pub creep_mode: String,
     pub blanks: String, // end | before_back
     pub page_range: String,
     pub split_spreads: bool,
@@ -263,6 +266,7 @@ impl Default for Settings {
             num_fields: vec![],
             slug: true,
             creep: 0.0,
+            creep_mode: "shift".into(),
             blanks: "end".into(),
             page_range: String::new(),
             split_spreads: true,
