@@ -4,6 +4,7 @@ use std::path::Path;
 
 use lopdf::{Dictionary, Document, Object, SaveOptions, Stream};
 
+use crate::cmyk::{Cmyk, CmykStats};
 use crate::analyze::{analyze_for, reads_right_to_left, PageInfo};
 use crate::crease::{apply_detected, detect_any};
 use crate::i18n::{t, tf};
@@ -58,7 +59,9 @@ pub fn resolve_export(s: &Settings, prof: &SourceProfile) -> ExportPlan {
         set_std(&mut ex, std);
     }
 
-    let src_oi = prof.pdfx_intent();
+    // converting to CMYK: only a CMYK profile describes the result
+    let fits = |space: &str| !s.rgb_to_cmyk || space == "CMYK";
+    let src_oi = prof.pdfx_intent().filter(|o| o.icc.as_ref().is_none_or(|i| fits(&i.colorspace)));
     let choice = if s.icc_profile.is_empty() { "keep" } else { s.icc_profile.as_str() };
     if choice == "keep" {
         if let Some(oi) = src_oi {
@@ -84,6 +87,9 @@ pub fn resolve_export(s: &Settings, prof: &SourceProfile) -> ExportPlan {
         data = std::fs::read(choice).ok().filter(|d| icc_info(d, None).is_some());
         if data.is_none() {
             ex.warnings.push(tf("ex_icc_missing", &[("path", &choice)]));
+        } else if data.as_ref().and_then(|d| icc_info(d, None)).is_some_and(|i| !fits(&i.colorspace)) {
+            ex.warnings.push(t("ex_icc_not_cmyk"));
+            data = None;
         }
     }
     if data.is_none() {
@@ -374,6 +380,8 @@ pub struct Exported {
     pub written: Vec<String>,
     /// text to outlines (None when switched off): all outputs together
     pub curves: Option<CurveStats>,
+    /// RGB to CMYK (None when switched off): all outputs together
+    pub cmyk: Option<CmykStats>,
 }
 
 /// Text → outlines when the settings ask for it (before the PDF/X finishing touches).
@@ -392,6 +400,7 @@ fn outline_text(doc: &mut Document, s: &Settings, acc: &mut Option<CurveStats>) 
 pub enum Stage {
     /// sheet side `0` of `1` drawn
     Sheet(usize, usize),
+    Cmyk,
     Curves,
     Write,
 }
@@ -431,11 +440,19 @@ pub fn export_outputs(
     let cur_path = std::cell::RefCell::new(String::new());
     let cancelled = || ImposeError(t("export_cancelled"));
     // share of one file: drawing the sheets, then text to outlines, then writing
-    let (draw_end, curves_end) = if s.text_to_curves { (0.75, 0.9) } else { (0.85, 0.85) };
+    let (draw_end, cmyk_end, curves_end) = match (s.rgb_to_cmyk, s.text_to_curves) {
+        (false, false) => (0.85, 0.85, 0.85),
+        (false, true) => (0.75, 0.75, 0.9),
+        (true, false) => (0.4, 0.85, 0.85),
+        (true, true) => (0.35, 0.75, 0.9),
+    };
+    let cmyk = s.rgb_to_cmyk.then(|| Cmyk::for_export(s, src, prof));
+    let mut cmyk_stats = cmyk.as_ref().map(|_| CmykStats::default());
     let report = |stage: Stage| -> bool {
         let within = match stage {
             Stage::Sheet(i, n) => draw_end * i as f64 / n.max(1) as f64,
-            Stage::Curves => draw_end,
+            Stage::Cmyk => draw_end,
+            Stage::Curves => cmyk_end,
             Stage::Write => curves_end,
         };
         let f = file.get();
@@ -458,6 +475,13 @@ pub fn export_outputs(
     };
     let render = |srcs: &[Source], o: &RenderOptions| render_sources(srcs, plan, s, o).map_err(|e| if e == CANCELLED { cancelled() } else { ImposeError(e) });
     let mut emit = |mut out: Rendered, path: &str, pdfx: bool, written: &mut Vec<String>| -> Result<(), ImposeError> {
+        if let (true, Some(c)) = (pdfx, &cmyk) {
+            if !report(Stage::Cmyk) {
+                return Err(cancelled());
+            }
+            let st = c.convert(&mut out.doc);
+            cmyk_stats.get_or_insert_default().add(&st);
+        }
         if pdfx && s.text_to_curves {
             if !report(Stage::Curves) {
                 return Err(cancelled());
@@ -511,7 +535,7 @@ pub fn export_outputs(
         let out = render(&[], &opts(Some(t("dummy_label")), false, true))?;
         emit(out, &paths.dummy, false, &mut written)?; // a test print only: no PDF/X
     }
-    Ok(Exported { written, curves })
+    Ok(Exported { written, curves, cmyk: cmyk_stats })
 }
 
 /// Open a PDF for imposing (decrypted when it only has an owner password).
@@ -551,6 +575,9 @@ fn impose_doc(doc: Document, in_path: &str, out_path: &str, s: &Settings) -> Res
     let name = Path::new(in_path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = render_sources(&[Source::print(&src, &infos)], &plan, &s, &RenderOptions { filename: name.clone(), ..Default::default() })
         .map_err(ImposeError)?;
+    if s.rgb_to_cmyk {
+        Cmyk::for_export(&s, &src, &prof).convert(&mut out.doc);
+    }
     outline_text(&mut out.doc, &s, &mut None);
     let so = finalize(&mut out, &src, &prof, &s, &name);
     save(&mut out.doc, Path::new(out_path), so)?;

@@ -253,6 +253,7 @@ inout v0.2.6 – MIT OR Apache-2.0
 itertools v0.15.0 – MIT OR Apache-2.0
 itoa v1.0.19 – MIT OR Apache-2.0
 jpeg-decoder v0.3.2 – MIT OR Apache-2.0
+jpeg-encoder v0.6.1 – (MIT OR Apache-2.0) AND IJG
 keyboard-types v0.8.3 – MIT OR Apache-2.0
 ksni v0.3.7 – Unlicense
 kurbo v0.13.1 – Apache-2.0 OR MIT

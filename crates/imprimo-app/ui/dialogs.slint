@@ -2046,6 +2046,7 @@ export global SaveDlg {
     in-out property <[string]> files;
     in-out property <string> sheets;
     in-out property <string> standard;
+    in-out property <string> colors;      // RGB → CMYK, "" when nothing is converted
     in-out property <string> run;
     in-out property <string> numbering;   // numbers on the pieces, "" when off
     in-out property <string> spine;       // the side of the spine, "" when left as usual
@@ -2127,6 +2128,11 @@ export component SavePanel inherits Modal {
             label: T.t("sum_standard");
             label-width: 110px;
             Text { text: SaveDlg.standard; color: Theme.text; wrap: word-wrap; vertical-alignment: center; }
+        }
+        if SaveDlg.colors != "": Row {
+            label: T.t("sum_colors");
+            label-width: 110px;
+            Text { text: SaveDlg.colors; color: Theme.text; wrap: word-wrap; vertical-alignment: center; }
         }
         Row {
             label: T.t("sum_check");

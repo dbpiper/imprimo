@@ -133,6 +133,10 @@ fn export_all(input: &str, output: &str, s: &Settings, layers: &[(String, String
             for p in ex.written {
                 println!("{p}");
             }
+            if let Some(c) = ex.cmyk {
+                let kept: usize = c.kept.values().sum();
+                println!("RGB to CMYK: {} images, {} gradients, {} colors{}", c.images, c.gradients, c.colors, if kept == 0 { String::new() } else { format!(", left in RGB: {:?}", c.kept) });
+            }
             if let Some(c) = ex.curves {
                 let kept = c.kept.into_iter().collect::<Vec<_>>().join(", ");
                 println!("Text to outlines: {} glyphs{}", c.glyphs, if kept.is_empty() { String::new() } else { format!(", left as text: {kept}") });

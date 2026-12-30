@@ -131,6 +131,7 @@ pub fn join(src: &Document, s: &Settings) -> Result<Document, ImposeError> {
         crease: "off".into(),
         crease_marks: false,
         text_to_curves: false,
+        rgb_to_cmyk: false,
         join: 0,
         ..Settings::default()
     };

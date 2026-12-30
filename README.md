@@ -31,6 +31,9 @@ The user interface is in Slovak and English (*Settings → Language*).
 - **Page list with turns** – `6-8,1,6-8,1,2-5@180,2-5@180` turns pages upside down in their place
   (tracts printed heads together); a preset can keep the page list.
 - **Text to outlines** on export, for print shops that want no fonts in the PDF.
+- **RGB to CMYK** on export (off by default), to the chosen output profile: images, vectors and
+  gradients; black text and lines become K 100 only, CMYK and spot colors stay as they are. The
+  preview shows the pages before and after.
 - **Page edits** (blank, duplicate, rotate, move, append PDFs) and **projects** (`.imprimo`).
 - **Hot folder** and **batch processing**, **best sheet** finder, **back-side correction** with a
   calibration sheet, **CMYK control strip**.

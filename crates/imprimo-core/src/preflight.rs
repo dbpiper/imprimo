@@ -26,6 +26,9 @@ pub struct Findings {
     pub rgb_device: Pages,
     pub rgb_icc: Pages,
     pub lab: Pages,
+    /// RGB that `cmyk` can't convert: JPEG 2000 images; mesh gradients and the like
+    pub rgb_jpx: Pages,
+    pub rgb_mesh: Pages,
     pub transparency: Pages,
     pub jpx: Pages,
     pub optional_content: Pages,
@@ -227,6 +230,7 @@ impl<'a> Scanner<'a> {
         for sh in each(b"Shading") {
             if let Some(d) = as_dict(doc, sh) {
                 self.mark_cs(d.get(b"ColorSpace").ok());
+                self.check_shading(d);
             }
         }
         for pat in each(b"Pattern") {
@@ -235,6 +239,7 @@ impl<'a> Scanner<'a> {
             if pt == 2.0 {
                 if let Some(sh) = dict_get(doc, d, b"Shading").and_then(|o| as_dict(doc, o)) {
                     self.mark_cs(sh.get(b"ColorSpace").ok());
+                    self.check_shading(sh);
                 }
             } else if pt == 1.0 {
                 if let Object::Stream(st) = deref(doc, pat) {
@@ -257,6 +262,20 @@ impl<'a> Scanner<'a> {
             if flag(b"OP") || flag(b"op") {
                 self.f.overprint.insert(self.page);
             }
+        }
+    }
+
+    fn is_rgb(&self, cs: Option<&Object>) -> bool {
+        let mut tags = BTreeSet::new();
+        if let Some(cs) = cs {
+            self.classify(cs, 0, &mut tags);
+        }
+        tags.contains("rgb_device") || tags.contains("rgb_icc")
+    }
+
+    fn check_shading(&mut self, sh: &Dictionary) {
+        if self.is_rgb(sh.get(b"ColorSpace").ok()) && !crate::cmyk::convertible_shading(self.doc, sh) {
+            self.f.rgb_mesh.insert(self.page);
         }
     }
 
@@ -329,6 +348,9 @@ impl<'a> Scanner<'a> {
         };
         if flts.iter().any(|f| f == "JPXDecode") {
             self.f.jpx.insert(self.page);
+            if self.is_rgb(img.get(b"ColorSpace").ok()) {
+                self.f.rgb_jpx.insert(self.page);
+            }
         }
         if matches!(dict_get(doc, img, b"ImageMask"), Some(Object::Boolean(true))) {
             return;
@@ -527,11 +549,11 @@ pub fn evaluate(
     out_intent_id: Option<&str>,
     encrypted: bool,
 ) -> Vec<(Level, String)> {
-    evaluate_pages(f, family, selected, src_intent_id, out_intent_id, encrypted, false).into_iter().map(|(l, t, _)| (l, t)).collect()
+    evaluate_pages(f, family, selected, src_intent_id, out_intent_id, encrypted, false, false).into_iter().map(|(l, t, _)| (l, t)).collect()
 }
 
 /// Like `evaluate`, plus the source pages each check concerns (empty when not page specific).
-/// `curves`: the export converts text to outlines.
+/// `curves`: the export converts text to outlines; `cmyk`: it converts RGB to CMYK.
 pub fn evaluate_pages(
     f: &Findings,
     family: Option<&str>,
@@ -540,6 +562,7 @@ pub fn evaluate_pages(
     out_intent_id: Option<&str>,
     encrypted: bool,
     curves: bool,
+    cmyk: bool,
 ) -> Vec<(Level, String, Pages)> {
     let sel = selected;
     let mut out = vec![];
@@ -563,10 +586,19 @@ pub fn evaluate_pages(
     } else {
         out.push((Level::Ok, t(if curves { "pf_fonts_curves_ok" } else { "pf_fonts_ok" }), Pages::new()));
     }
-    if hit(&f.rgb_device) {
+    let rgb: Pages = f.rgb_device.union(&f.rgb_icc).cloned().collect();
+    if cmyk && hit(&rgb) {
+        out.push((Level::Ok, t("pf_rgb_convert") + &pages_txt(&rgb, sel), Pages::new()));
+        for (pp, key) in [(&f.rgb_jpx, "pf_rgb_jpx"), (&f.rgb_mesh, "pf_rgb_mesh")] {
+            if hit(pp) {
+                out.push((err_or_warn, t(key) + &pages_txt(pp, sel), pp.intersection(sel).cloned().collect()));
+            }
+        }
+    }
+    if !cmyk && hit(&f.rgb_device) {
         out.push((err_or_warn, t("pf_rgb_device") + &pages_txt(&f.rgb_device, sel), f.rgb_device.intersection(sel).cloned().collect()));
     }
-    if hit(&f.rgb_icc) {
+    if !cmyk && hit(&f.rgb_icc) {
         let lvl = if family == Some("x1a") {
             Level::Error
         } else if !std {

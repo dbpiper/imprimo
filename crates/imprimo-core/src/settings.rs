@@ -92,6 +92,7 @@ pub struct Settings {
     pub collation_marks: bool,
     pub export_dummy: bool,
     pub text_to_curves: bool, // export: text → outlines (fonts that can't be converted stay text)
+    pub rgb_to_cmyk: bool, // export: RGB → CMYK of the output profile
 }
 
 /// One number on the piece: position (mm from the top-left corner), size, turn, color.
@@ -292,6 +293,7 @@ impl Default for Settings {
             collation_marks: true,
             export_dummy: false,
             text_to_curves: false,
+            rgb_to_cmyk: false,
         }
     }
 }

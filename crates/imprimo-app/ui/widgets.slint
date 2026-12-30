@@ -1048,6 +1048,7 @@ export component ScrollView inherits Rectangle {
 export struct CheckItem {
     level: string,   // ok | warn | error | info
     text: string,
+    fix: bool,       // a button under the text that solves it
 }
 
 // Preflight rows with a colored icon.
@@ -1060,6 +1061,8 @@ export struct IssueItem {
 
 export component CheckList inherits VerticalLayout {
     in property <[CheckItem]> items;
+    in property <string> fix-text;
+    callback fix();
     spacing: 5px;
     for it in root.items: HorizontalLayout {
         spacing: 7px;
@@ -1073,13 +1076,23 @@ export component CheckList inherits VerticalLayout {
                 height: 14px;
             }
         }
-        Text {
-            text: it.text;
-            color: Theme.text;
-            wrap: word-wrap;
+        VerticalLayout {
+            spacing: 5px;
             horizontal-stretch: 1;
-            font-size: Theme.font;
-            min-width: 0px;
+            Text {
+                text: it.text;
+                color: Theme.text;
+                wrap: word-wrap;
+                font-size: Theme.font;
+                min-width: 0px;
+            }
+            if it.fix: HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: root.fix-text;
+                    clicked => { root.fix(); }
+                }
+            }
         }
     }
 }

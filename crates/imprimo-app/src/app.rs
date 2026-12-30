@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use imprimo_core::cmyk::Cmyk;
 use imprimo_core::analyze::{analyze, analyze_for, fmt_g, parse_range, reads_right_to_left, spread_pages, PageInfo};
 use imprimo_core::crease::{crease_spec, detect_any, format_positions, parse_positions, Detected, PRESETS as CREASE_PRESETS};
 use imprimo_core::export::{export_outputs, open_pdf, output_paths, resolve_export, ExportWants, LoadedLayer};
@@ -143,6 +144,7 @@ pub struct App {
     edit_path: Option<PathBuf>,
     page_sel: BTreeSet<usize>, // selected pages (of the imposed PDF, 0-based)
     pub profile: Option<SourceProfile>,
+    cmyk_cache: std::cell::RefCell<Option<(String, Arc<Cmyk>)>>,
     main_findings: Option<Findings>,
     findings: Option<Findings>,
     infos: Option<Arc<Vec<PageInfo>>>,
@@ -241,6 +243,7 @@ impl App {
             path: None,
             src: None,
             profile: None,
+            cmyk_cache: Default::default(),
             main_findings: None,
             findings: None,
             infos: None,
@@ -561,6 +564,7 @@ impl App {
             collation_marks: f.collation,
             export_dummy: f.out_dummy,
             text_to_curves: f.out_curves,
+            rgb_to_cmyk: f.out_cmyk,
         };
         // creases: what the preset / the detected PDF gives
         if s.crease == "pdf" {
@@ -649,6 +653,7 @@ impl App {
         f.collation = s.collation_marks;
         f.out_dummy = s.export_dummy;
         f.out_curves = s.text_to_curves;
+        f.out_cmyk = s.rgb_to_cmyk;
         f.crease = idx(&CREASE_PRESETS, &s.crease).unwrap_or(0);
         f.crease_dir = idx(&["v", "h"], &s.crease_dir).unwrap_or(0);
         f.crease_pos = ss(if s.crease == "custom" { s.crease_pos.as_str() } else { "" });
@@ -846,7 +851,14 @@ impl App {
             "PDF/X-4".into(),
         ];
         let std_name = stds.get(f.std as usize).cloned().unwrap_or_default();
-        st.s_export = ss(if f.out_curves { format!("{std_name}{sep}{}", t("sum_curves_short")) } else { std_name });
+        let mut ex = vec![std_name];
+        if f.out_cmyk {
+            ex.push(t("sum_cmyk_short"));
+        }
+        if f.out_curves {
+            ex.push(t("sum_curves_short"));
+        }
+        st.s_export = ss(ex.join(sep));
         ui.set_st(st);
     }
 
@@ -1798,7 +1810,7 @@ impl App {
                     overprint: ly.overprint,
                     pages: if ly.pages == "first" { 1 } else { 0 },
                     visible: ly.visible,
-                    checks: model(checks.into_iter().map(|(l, t)| CheckItem { level: ss(l.as_str()), text: ss(t) }).collect()),
+                    checks: model(checks.into_iter().map(|(l, t)| CheckItem { level: ss(l.as_str()), text: ss(t), fix: false }).collect()),
                 }
             })
             .collect();
@@ -2074,6 +2086,7 @@ impl App {
             out_id.as_deref(),
             prof.encrypted,
             s.text_to_curves,
+            s.rgb_to_cmyk,
         ));
         // numbers are easy to overlook (they come over from the last job's settings)
         if let Some(line) = self.numbering_line(s, "pf_numbering") {
@@ -2123,11 +2136,14 @@ impl App {
         let Some((ex, mut items)) = self.check(ui, s) else {
             st.preflight_title = ss("");
             st.preflight_sub = ss("");
-            ui.set_st(st);
             ui.set_preflight(model(vec![]));
+            st.has_rgb = false;
+            ui.set_st(st);
             ui.set_issues(model(vec![]));
             return;
         };
+        st.has_rgb = self.has_rgb();
+        st.cmyk_icc = ss(if s.rgb_to_cmyk { self.cmyk(s).map(|c| c.desc.clone()).unwrap_or_default() } else { String::new() });
         st.preflight_title = ss(match &ex.label {
             Some(l) => tf("preflight_title", &[("std", l)]),
             None => t("preflight_title_none"),
@@ -2173,11 +2189,33 @@ impl App {
             ui.set_check_level(ss("ok"));
             ui.set_check_text(ss(t("st_ok")));
         }
-        ui.set_preflight(model(items.into_iter().map(|(l, t, _)| CheckItem { level: ss(l.as_str()), text: ss(strip_tags(&t)) }).collect()));
+        // the RGB warning gets a button (one, under the last of its lines)
+        let rgb_lines = [t("pf_rgb_device"), t("pf_rgb_icc")];
+        let fix = items.iter().rposition(|(l, x, _)| matches!(l, Level::Error | Level::Warn) && rgb_lines.iter().any(|r| x.starts_with(r)));
+        ui.set_preflight(model(
+            items.into_iter().enumerate().map(|(i, (l, t, _))| CheckItem { level: ss(l.as_str()), text: ss(strip_tags(&t)), fix: fix == Some(i) }).collect(),
+        ));
         self.rebuild_layer_rows(ui);
     }
 
     // ------------------------------------------------------------ preview
+
+    /// The print PDF has RGB colors (images, vectors).
+    fn has_rgb(&self) -> bool {
+        self.findings.as_ref().is_some_and(|f| !f.rgb_device.is_empty() || !f.rgb_icc.is_empty())
+    }
+
+    /// RGB → CMYK for the current file and output profile (kept until one of them changes).
+    fn cmyk(&self, s: &Settings) -> Option<Arc<Cmyk>> {
+        let doc = if self.gang_active { self.gang.as_ref().map(|g| g.doc.clone()) } else { self.imposed_doc() }?;
+        let key = format!("{:p}|{}|{}", Arc::as_ptr(&doc), s.pdf_standard, s.icc_profile);
+        let mut cache = self.cmyk_cache.borrow_mut();
+        if cache.as_ref().is_none_or(|(k, _)| *k != key) {
+            let c = Cmyk::for_export(s, &doc, &self.profile.clone().unwrap_or_default());
+            *cache = Some((key, Arc::new(c)));
+        }
+        cache.as_ref().map(|(_, c)| c.clone())
+    }
 
     fn frame(&self, ui: &AppWindow) -> Option<Frame> {
         let plan = self.plan.clone()?;
@@ -2186,6 +2224,7 @@ impl App {
         let main_path = if self.gang_active { self.gang.as_ref()?.path.clone() } else { self.imposed_path()? };
         let infos = self.infos.clone()?;
         let infos_len = infos.len();
+        let cmyk = if s.rgb_to_cmyk && self.has_rgb() { self.cmyk(&s) } else { None };
         let mut sources = vec![];
         // the crease PDF is drawn as green guides, not as a layer
         let visible: Vec<&LayerEntry> = if self.gang_active || self.joined.is_some() {
@@ -2200,12 +2239,13 @@ impl App {
             map: if e.layer.pages == "first" { PageMap::First } else { PageMap::Upto },
             opacity: 0.6,
             fill: fill.clone(),
+            cmyk: None,
         };
         for e in visible.iter().filter(|e| e.layer.position == "below") {
             sources.push(lsrc(e));
         }
         let main_doc = if self.gang_active { self.gang.as_ref().map(|g| g.doc.clone()) } else { self.imposed_doc() };
-        sources.push(PreviewSource { path: main_path, doc: main_doc, infos, map: PageMap::Same, opacity: 1.0, fill: fill.clone() });
+        sources.push(PreviewSource { path: main_path, doc: main_doc, infos, map: PageMap::Same, opacity: 1.0, fill: fill.clone(), cmyk: cmyk.clone().filter(|_| ui.get_cmyk_after()) });
         for e in visible.iter().filter(|e| e.layer.position != "below") {
             sources.push(lsrc(e));
         }
@@ -2240,7 +2280,7 @@ impl App {
             single: self.sep_single.clone(),
             tac: if ui.get_sep_tac_on() { ui.get_sep_tac() } else { 0.0 },
         });
-        Some(Frame { plan, settings: s, sources, guides: ui.get_guides(), filename: self.path.as_deref().map(basename).unwrap_or_default(), tags, seps, problems })
+        Some(Frame { plan, settings: s, sources, guides: ui.get_guides(), filename: self.path.as_deref().map(basename).unwrap_or_default(), tags, seps, problems, cmyk })
     }
 
     fn show_sep_rows(&self, ui: &AppWindow) {
@@ -2408,6 +2448,10 @@ impl App {
                 let card = bbox(&it.matrix, [0.0, 0.0, info.vis_w, info.vis_h]);
                 let m = compose(&info.r, &it.matrix);
                 for mk in f.marks.iter().filter(|mk| mk.page == info.pdf_page + 1) {
+                    // converted on export: no longer a problem
+                    if s.rgb_to_cmyk && mk.kind != MarkKind::LowPpi && !f.rgb_jpx.contains(&mk.page) {
+                        continue;
+                    }
                     let kind = match mk.kind {
                         MarkKind::RgbDevice => 0,
                         MarkKind::RgbIcc if !icc_ok => 0,
@@ -2659,7 +2703,7 @@ impl App {
         let (Some(path), Some(p)) = (main_path, &self.preview) else { return };
         self.page_token += 1;
         let dpr = ui.window().scale_factor() as f64;
-        let source = PreviewSource { path, doc: main_doc, infos, map: PageMap::Same, opacity: 1.0, fill: ("off".into(), 0.0) };
+        let source = PreviewSource { path, doc: main_doc, infos, map: PageMap::Same, opacity: 1.0, fill: ("off".into(), 0.0), cmyk: None };
         crate::crash::diag(format!("ui: request {} page thumbnails", source.infos.len()));
         p.send(Request::Pages { source, size: (col_w * 1.3 * dpr) as u32, token: self.page_token });
     }
@@ -4911,6 +4955,10 @@ impl App {
         g.set_sheets(ss(&sheets));
         let standard = if s.text_to_curves { format!("{standard} · {}", t("sum_curves")) } else { standard };
         g.set_standard(ss(&standard));
+        g.set_colors(ss(match self.has_rgb() && s.rgb_to_cmyk {
+            true => tf("sum_cmyk", &[("icc", &self.cmyk(&s).map(|c| c.desc.clone()).unwrap_or_default())]),
+            false => String::new(),
+        }));
         let run_lines = ui.get_run_lines();
         let run = if ui.get_run_total().is_empty() {
             String::new()
@@ -5081,6 +5129,7 @@ impl App {
                 let file = tf("export_busy_file", &[("name", &basename(&p.path)), ("i", &p.file), ("n", &p.files)]);
                 let step = match p.stage {
                     imprimo_core::export::Stage::Sheet(i, n) => tf("export_busy_sheet", &[("i", &(i + 1)), ("n", &n)]),
+                    imprimo_core::export::Stage::Cmyk => t("export_busy_cmyk"),
                     imprimo_core::export::Stage::Curves => t("export_busy_curves"),
                     imprimo_core::export::Stage::Write => t("export_busy_write"),
                 };
@@ -5151,12 +5200,31 @@ impl App {
                 let mut status = tf("saved_status", &[("path", &first)]);
                 let files = written.iter().map(|p| basename(p)).collect::<Vec<_>>().join("\n");
                 let mut note = String::new();
+                if let Some(c) = ex.cmyk.as_ref().filter(|c| **c != Default::default()) {
+                    status += &format!(" · {}", tf("cmyk_done", &[("images", &c.images), ("other", &(c.colors + c.gradients))]));
+                    if !c.kept.is_empty() {
+                        use imprimo_core::cmyk::Kept;
+                        let what = c.kept.iter().map(|(k, n)| {
+                            let key = match k {
+                                Kept::Jpx => "cmyk_kept_jpx",
+                                Kept::Gradient => "cmyk_kept_mesh",
+                                Kept::Image => "cmyk_kept_image",
+                                Kept::Content => "cmyk_kept_content",
+                            };
+                            format!("{} ({n}×)", t(key))
+                        });
+                        note = tf("cmyk_kept", &[("what", &what.collect::<Vec<_>>().join(", "))]);
+                    }
+                }
                 if let Some(c) = &ex.curves {
                     status += &format!(" · {}", tf("curves_done", &[("glyphs", &c.glyphs)]));
                     if !c.kept.is_empty() {
                         let fonts = c.kept.iter().cloned().collect::<Vec<_>>().join(", ");
                         status += &format!(" · {}", tf("curves_kept_short", &[("fonts", &fonts)]));
-                        note = tf("curves_kept", &[("fonts", &fonts)]);
+                        if !note.is_empty() {
+                            note.push('\n');
+                        }
+                        note += &tf("curves_kept", &[("fonts", &fonts)]);
                     }
                 }
                 self.status(ui, &status, 10);

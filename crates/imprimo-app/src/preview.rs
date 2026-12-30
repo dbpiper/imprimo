@@ -13,6 +13,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
 use imprimo_core::analyze::PageInfo;
+use imprimo_core::cmyk::Cmyk;
 use imprimo_core::geom::{chain, compose, map_rect, translate, Matrix, Rect};
 use imprimo_core::plan::{bleed_patches, Plan, Side};
 use imprimo_core::render::{render_sources, PageMap, RenderOptions};
@@ -30,7 +31,8 @@ const PROXY_STEPS: [(f64, u32); 3] = [(0.5, 600), (2.0, 1200), (99.0, 2400)];
 /// preview). A proxy is a one-page copy of the page whose JPEGs are downscaled while they
 /// are decoded (IDCT scaling, like Pillow's draft) – same color space, uncompressed.
 /// Exported PDFs always use the original. Returns the proxy PDF, or None if not needed.
-pub fn make_proxy(src: &lopdf::Document, page: usize, cap: u32, invert_cmyk: bool) -> Option<Vec<u8>> {
+/// With `cmyk`, the (small) copy is then converted to CMYK – there is always a proxy.
+pub fn make_proxy(src: &lopdf::Document, page: usize, cap: u32, invert_cmyk: bool, cmyk: Option<&Cmyk>) -> Option<Vec<u8>> {
     use imprimo_core::pdf::{inherited, page_ids, Copier};
     use lopdf::{Dictionary, Document, Object};
     let pid = *page_ids(src).get(page)?;
@@ -139,7 +141,7 @@ pub fn make_proxy(src: &lopdf::Document, page: usize, cap: u32, invert_cmyk: boo
         st.allows_compression = false;
         changed = true;
     }
-    if !changed {
+    if !changed && cmyk.is_none() {
         return None;
     }
     let mut pages = Dictionary::new();
@@ -152,6 +154,9 @@ pub fn make_proxy(src: &lopdf::Document, page: usize, cap: u32, invert_cmyk: boo
     cat.set("Pages", Object::Reference(pages_id));
     let cat = out.add_object(cat);
     out.trailer.set("Root", Object::Reference(cat));
+    if let Some(c) = cmyk {
+        c.convert(&mut out);
+    }
     let mut bytes = vec![];
     out.save_to(&mut bytes).ok()?;
     Some(bytes)
@@ -166,9 +171,22 @@ pub struct PreviewSource {
     pub map: PageMap,
     pub opacity: f32,
     pub fill: (String, f64), // generated bleed: (method, bleed in pt)
+    pub cmyk: Option<Arc<Cmyk>>, // drawn as it will be after RGB → CMYK
 }
 
 impl PreviewSource {
+    /// Names the bitmaps of this source in the cache.
+    fn key(&self) -> PathBuf {
+        match &self.cmyk {
+            Some(c) => {
+                let mut p = self.path.clone().into_os_string();
+                p.push(format!("\0{:x}", c.id));
+                p.into()
+            }
+            None => self.path.clone(),
+        }
+    }
+
     fn page_for(&self, i: usize) -> Option<usize> {
         match self.map {
             PageMap::Same => Some(i),
@@ -190,6 +208,8 @@ pub struct Frame {
     pub seps: Option<crate::seps::SepView>,
     /// Problem images to outline: (side, kind 0 RGB / 1 low resolution, sheet rectangle).
     pub problems: Vec<(usize, u8, [f64; 4])>,
+    /// RGB → CMYK on export: the separations show the result
+    pub cmyk: Option<Arc<Cmyk>>,
 }
 
 /// Page tags: a small dark tag in the top-left corner of every page – ▲ points to the head
@@ -321,6 +341,8 @@ struct Worker {
     proxies: HashMap<(PathBuf, usize, u32), Option<Doc>>,
     cache: Vec<((PathBuf, usize, u32), Raster)>, // LRU: oldest first; level as ‰
     size: usize,
+    /// sources drawn in CMYK: their file and conversion
+    cmyk: HashMap<PathBuf, (PathBuf, Arc<Cmyk>)>,
     mupdf: Option<crate::seps::Mupdf>,
     /// the imposed side as a PDF for MuPDF, and its coverage: (plan, side, settings) key
     sep_doc: Option<(String, Arc<Vec<u8>>, (Vec<f32>, Vec<String>, Vec<[f32; 3]>, f32, (f64, f64)))>,
@@ -329,7 +351,7 @@ struct Worker {
 fn worker(b: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Request>, on_reply: impl Fn(Reply)) {
     unsafe { b.FPDF_InitLibrary() };
     crate::crash::diag("preview worker started");
-    let mut w = Worker { stats: Stats::default(), wanted: vec![], b, docs: HashMap::new(), proxies: HashMap::new(), cache: vec![], size: 0, mupdf: None, sep_doc: None };
+    let mut w = Worker { stats: Stats::default(), wanted: vec![], b, docs: HashMap::new(), proxies: HashMap::new(), cache: vec![], size: 0, cmyk: HashMap::new(), mupdf: None, sep_doc: None };
     let mut pending: Vec<Request> = vec![];
     let mut page_job: Option<(PreviewSource, u32, u64, usize)> = None;
     let mut side_job: Option<(Frame, u32, u64, usize)> = None;
@@ -503,6 +525,7 @@ impl Worker {
             }
         }
         self.cache.clear();
+        self.cmyk.clear();
         self.size = 0;
         // keyed by the plan's address, which a new job may get again
         self.sep_doc = None;
@@ -544,7 +567,8 @@ impl Worker {
         let cap = PROXY_STEPS.iter().find(|(lv, _)| level <= *lv).map(|s| s.1).unwrap_or(2400);
         let key = (path.to_path_buf(), page, cap);
         if !self.proxies.contains_key(&key) {
-            let doc = src.and_then(|d| make_proxy(d, page, cap, true)).and_then(|bytes| {
+            let cmyk = self.cmyk.get(path).map(|c| c.1.clone());
+            let doc = src.and_then(|d| make_proxy(d, page, cap, true, cmyk.as_deref())).and_then(|bytes| {
                 let h = unsafe { self.b.FPDF_LoadMemDocument64(&bytes, None) };
                 (!h.is_null()).then_some(Doc { handle: h, _bytes: Some(bytes) })
             });
@@ -552,7 +576,10 @@ impl Worker {
         }
         match &self.proxies[&key] {
             Some(d) => Ok((d.handle, 0)),
-            None => Ok((self.doc(path)?, page)),
+            None => {
+                let file = self.cmyk.get(path).map(|c| c.0.clone()).unwrap_or(path.to_path_buf());
+                Ok((self.doc(&file)?, page))
+            }
         }
     }
 
@@ -627,6 +654,10 @@ impl Worker {
     fn compose_side(&mut self, frame: &Frame, side: &Side, pix: &mut Pixmap, s2w: &Matrix) -> Result<(), String> {
         let bleed = imprimo_core::geom::mm(frame.settings.bleed.max(0.0));
         for src in &frame.sources {
+            let key = src.key();
+            if let Some(c) = &src.cmyk {
+                self.cmyk.entry(key.clone()).or_insert_with(|| (src.path.clone(), c.clone()));
+            }
             for it in &side.items {
                 let Some(page) = it.page else { continue };
                 let Some(pi) = src.page_for(page) else { continue };
@@ -636,15 +667,15 @@ impl Worker {
                 let ppt = r2w[0].hypot(r2w[1]);
                 let want = Self::level_for(ppt, &info.media);
                 // what is cached now; a sharper bitmap is rendered after the first reply
-                let (img, media, level) = match self.best(&src.path, info.pdf_page, want) {
+                let (img, media, level) = match self.best(&key, info.pdf_page, want) {
                     Some((img, media, lv)) => {
-                        if lv + 1e-6 < want && !self.wanted.iter().any(|w| w.0 == src.path && w.2 == info.pdf_page && w.3 == want) {
-                            self.wanted.push((src.path.clone(), src.doc.clone(), info.pdf_page, want));
+                        if lv + 1e-6 < want && !self.wanted.iter().any(|w| w.0 == key && w.2 == info.pdf_page && w.3 == want) {
+                            self.wanted.push((key.clone(), src.doc.clone(), info.pdf_page, want));
                         }
                         (img, media, lv)
                     }
                     None => {
-                        let (img, media) = self.raster(&src.path, src.doc.as_deref(), info.pdf_page, want)?;
+                        let (img, media) = self.raster(&key, src.doc.as_deref(), info.pdf_page, want)?;
                         (img, media, want)
                     }
                 };
@@ -770,6 +801,9 @@ impl Worker {
             let src = Source::print(&doc, &main.infos);
             let opts = RenderOptions { side_indices: Some(vec![side]), filename: frame.filename.clone(), ..Default::default() };
             let mut r = render_sources(&[src], &frame.plan, &frame.settings, &opts)?;
+            if let Some(c) = &frame.cmyk {
+                c.convert(&mut r.doc);
+            }
             let mut bytes = vec![];
             r.doc.save_to(&mut bytes).map_err(|e| e.to_string())?;
             // coverage of the whole side: a small render of all of it
@@ -1211,7 +1245,7 @@ pub fn proxy_selftest(spec: &str) {
     eprintln!("original: {t:.0} ms");
     for inv in [false, true] {
         let t0 = std::time::Instant::now();
-        let Some(bytes) = make_proxy(&src, page, 600, inv) else {
+        let Some(bytes) = make_proxy(&src, page, 600, inv, None) else {
             eprintln!("no proxy needed");
             return;
         };

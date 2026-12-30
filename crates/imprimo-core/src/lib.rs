@@ -1,9 +1,12 @@
 //! Imprimo core: imposition of print-ready PDFs (geometry, plan, rendering, PDF/X export).
 //!
 //! Page content is never changed: source pages are placed as vector Form XObjects –
-//! no rasterizing, no color conversion, no transparency flattening.
+//! no rasterizing, no transparency flattening. Only on request: text to outlines
+//! (`outline`) and RGB to CMYK (`cmyk`).
 
 pub mod analyze;
+pub mod cmyk;
+pub mod color;
 pub mod cover;
 pub mod crease;
 pub mod export;

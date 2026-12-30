@@ -78,6 +78,7 @@ export struct Form {
     out-combined: bool,
     out-dummy: bool,
     out-curves: bool,
+    out-cmyk: bool,
 }
 
 // What the panel shows besides the values (filled by Rust after every change).
@@ -125,6 +126,8 @@ export struct Status {
     tile-info: string,
     gang-info: string,
     picker-label: string,
+    has-rgb: bool,           // the print PDF has RGB colors
+    cmyk-icc: string,        // the profile RGB is converted to
     preflight-title: string,
     preflight-sub: string,
     job-title: string,
@@ -690,6 +693,7 @@ export component AppWindow inherits Window {
     in property <bool> can-next;
     in property <bool> can-save;
     in-out property <bool> guides: true;
+    in-out property <bool> cmyk-after: true;    // RGB → CMYK: the preview shows the result
     in-out property <bool> numbers: false;
     in property <string> info-head;
     in property <string> info-tail;
@@ -2161,6 +2165,25 @@ export component AppWindow inherits Window {
                                         icon: @image-url("icons/wand-sparkles.svg");
                                         clicked => { root.open-wizard(); }
                                     }
+                                }
+                            }
+                        }
+                        // RGB → CMYK on export: the pages before and after
+                        if root.form.out-cmyk && root.st.has-rgb && !root.sep-mode && root.can-save: Rectangle {
+                            x: 12px;
+                            y: 12px;
+                            width: cmyk-seg.preferred-width;
+                            height: cmyk-seg.height;
+                            border-radius: Theme.radius;
+                            background: Theme.panel;
+                            drop-shadow-blur: 8px;
+                            drop-shadow-color: Theme.shadow;
+                            cmyk-seg := SegText {
+                                items: [T.t("cmyk_before"), T.t("cmyk_after")];
+                                current: root.cmyk-after ? 1 : 0;
+                                selected(i) => {
+                                    root.cmyk-after = i == 1;
+                                    root.guides-toggled();
                                 }
                             }
                         }
@@ -3851,6 +3874,22 @@ export component AppWindow inherits Window {
                             toggled => { root.changed(); }
                         }
                         Text {
+                            text: T.t("out_color_label");
+                            font-weight: 700;
+                        }
+                        CheckBox {
+                            text: T.t("out_cmyk");
+                            tip: T.t("out_cmyk_tip");
+                            checked <=> root.form.out-cmyk;
+                            toggled => {
+                                root.cmyk-after = true;
+                                root.changed();
+                            }
+                        }
+                        Hint {
+                            text: !root.st.has-rgb && root.can-save ? T.t("out_cmyk_none") : root.form.out-cmyk ? T.f("out_cmyk_on", "icc=" + root.st.cmyk-icc) : T.t("out_cmyk_off");
+                        }
+                        Text {
                             text: T.t("out_font_label");
                             font-weight: 700;
                         }
@@ -3871,7 +3910,15 @@ export component AppWindow inherits Window {
                             color: Theme.hint;
                             wrap: word-wrap;
                         }
-                        CheckList { items: root.preflight; }
+                        CheckList {
+                            items: root.preflight;
+                            fix-text: T.t("cmyk_fix");
+                            fix => {
+                                root.form.out-cmyk = true;
+                                root.cmyk-after = true;
+                                root.changed();
+                            }
+                        }
                         Hint { text: T.t("export_hint"); }
                     }
                         }

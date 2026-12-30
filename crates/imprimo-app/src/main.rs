@@ -1269,12 +1269,19 @@ fn main() -> Result<(), slint::PlatformError> {
                     g.set_open(true);
                 }
                 // the Output step; "output-curves" with text to outlines switched on
-                "output" | "output-curves" => {
+                "output" | "output-curves" | "output-cmyk" | "output-cmyk-before" => {
                     ui.set_tab(2);
                     if which == "output-curves" {
                         let mut f = ui.get_form();
                         f.out_curves = true;
                         ui.set_form(f);
+                        with_app(|a| a.changed(&ui));
+                    }
+                    if which.starts_with("output-cmyk") {
+                        let mut f = ui.get_form();
+                        f.out_cmyk = true;
+                        ui.set_form(f);
+                        ui.set_cmyk_after(which == "output-cmyk");
                         with_app(|a| a.changed(&ui));
                     }
                 }

@@ -25,8 +25,8 @@ Slovak, technically precise and practical. Private notes (not in git): `CLAUDE.l
   (GitHub Actions; macOS in CI only with the `macos` input). `docs/latest.json` (read by the apps'
   update check, also by Python 0.8.1) changes only after the GitHub release exists – betas don't
   change it.
-- Page content is never changed: vector Form XObjects, no rasterizing, no color conversion, no
-  transparency flattening.
+- Page content is never changed: vector Form XObjects, no rasterizing, no transparency flattening.
+  Only when the user turns it on for export: text to outlines, RGB to CMYK (`color`, `cmyk`).
 - The preview must never crash the app; heavy work must not freeze the UI (worker threads).
 - New features: a mockup first, Maxim approves, then build. After each change rebuild the macOS
   package locally. Never drive the GUI with synthetic input; screenshots only with `tools/shot.sh`
@@ -37,7 +37,8 @@ Slovak, technically precise and practical. Private notes (not in git): `CLAUDE.l
 ```
 crates/imprimo-core/src   geom, analyze (PageInfo, spreads), settings, plan (all modes), signatures,
                           crease, render (marks, info line, numbering, color bar, layers/OCG, fold
-                          dummy), export (PDF/X), preflight, presets, pages (page edits), i18n
+                          dummy), outline (text to outlines), color + cmyk (RGB to CMYK),
+                          export (PDF/X), preflight, presets, pages (page edits), i18n
 crates/imprimo-core/assets strings.json (SK/EN), DejaVu subset, FOGRA39L ICC
 crates/imprimo-cli        command line (`--set field=value`, fields of Settings)
 crates/imprimo-app/src    main.rs (startup, callbacks, winit hooks), app.rs (controller), preview.rs
