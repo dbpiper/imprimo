@@ -19,11 +19,11 @@ fn ss(s: impl Into<SharedString>) -> SharedString {
 
 pub fn cover(ui: &AppWindow) {
     let d = ui.global::<CoverDlg>();
-    let (w, h, pages, bleed, last_dir) = with_app(|a| {
+    let (w, h, pages, bleed, spine_side, last_dir) = with_app(|a| {
         let (w, h, p) = a.plan_book_size(ui);
-        (w, h, p, ui.get_form().bleed as f64, a.last_dir.clone())
+        (w, h, p, ui.get_form().bleed as f64, ui.get_form().spine, a.last_dir.clone())
     })
-    .unwrap_or((148.0, 210.0, 64, 3.0, String::new()));
+    .unwrap_or((148.0, 210.0, 64, 3.0, 0, String::new()));
     let mut papers: Vec<SharedString> = PAPERS
         .iter()
         .map(|(key, g, v)| {
@@ -39,6 +39,7 @@ pub fn cover(ui: &AppWindow) {
     d.set_pages((pages + pages % 2).max(4) as f32);
     d.set_caliper(caliper(PAPERS[0].1, PAPERS[0].2) as f32);
     d.set_bleed(bleed as f32);
+    d.set_spine(spine_side);
 
     let spine = |d: &CoverDlg| (spine_width(d.get_pages() as usize, d.get_caliper() as f64) * 10.0).round() / 10.0;
     let update = move |d: &CoverDlg| {
@@ -101,7 +102,7 @@ pub fn cover(ui: &AppWindow) {
             "cover_tpl_info",
             &[("w", &num_txt(w)), ("h", &num_txt(h)), ("s", &num_txt(s)), ("p", &(d.get_pages() as usize)), ("c", &format!("{:.3}", d.get_caliper()))],
         );
-        match write_template(&path, w, h, s, d.get_bleed() as f64, d.get_hinge() as f64, &info) {
+        match write_template(&path, w, h, s, d.get_bleed() as f64, d.get_hinge() as f64, d.get_spine() == 1, &info) {
             Ok(_) => dialogs::info(&tf("cover_saved_tpl", &[("path", &path)])),
             Err(e) => dialogs::error(&tf("save_fail", &[("err", &e)])),
         }
@@ -112,7 +113,7 @@ pub fn cover(ui: &AppWindow) {
         let d = ui.global::<CoverDlg>();
         let Some(src) = dialogs::open_pdf(&t("cover_open_title"), &last_dir) else { return };
         let (w, h, s) = (d.get_w() as f64, d.get_h() as f64, spine(&d));
-        let res = match prepare(&src, w, h, s) {
+        let res = match prepare(&src, w, h, s, d.get_spine() == 1) {
             Ok(r) => r,
             Err(e) => {
                 dialogs::warn(&e.0);

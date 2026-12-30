@@ -64,6 +64,7 @@ pub struct Settings {
     pub creep: f64,
     /// How the inner sheets make room for the creep: "shift" moves the page to the spine,
     /// "scale" narrows it with the spine edge fixed (pictures across a spread stay whole)
+    pub spine: String, // left | right: booklets and signatures read right to left (Hebrew, Arabic)
     pub creep_mode: String,
     pub blanks: String, // end | before_back
     pub page_range: String,
@@ -266,6 +267,7 @@ impl Default for Settings {
             num_fields: vec![],
             slug: true,
             creep: 0.0,
+            spine: "left".into(),
             creep_mode: "shift".into(),
             blanks: "end".into(),
             page_range: String::new(),
@@ -295,6 +297,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The product has its spine on the right (only booklets and signatures have one).
+    pub fn spine_right(&self) -> bool {
+        self.spine == "right" && matches!(self.mode.as_str(), "booklet" | "signatures")
+    }
+
     /// Set one field from text (`--set field=value`), typed like the field.
     pub fn set_field(&mut self, field: &str, value: &str) -> Result<(), String> {
         let mut v = serde_json::to_value(&*self).map_err(|e| e.to_string())?;

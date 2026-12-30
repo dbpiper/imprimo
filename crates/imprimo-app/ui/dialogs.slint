@@ -3,7 +3,7 @@
 // Each one has a global with its state (Rust sets it) and `open`.
 
 import { Palette } from "std-widgets.slint";
-import { T, Hint, NumField, IntField, Row, Theme, Button, IconButton, LineEdit, ComboBox, CheckBox, Switch, ScrollView, ListBox, TextArea, Icon, IssueItem } from "widgets.slint";
+import { T, Hint, NumField, IntField, Row, Theme, SegText, Button, IconButton, LineEdit, ComboBox, CheckBox, Switch, ScrollView, ListBox, TextArea, Icon, IssueItem } from "widgets.slint";
 
 // The host of every panel: dims the window, swallows clicks and the wheel behind the card,
 // Escape or × closes. Only one level deep per panel; later panels are drawn on top.
@@ -181,6 +181,7 @@ export global CoverDlg {
     in-out property <float> caliper: 0.1;
     in-out property <float> hinge: 0;
     in-out property <float> bleed: 3;
+    in-out property <int> spine;     // 0 left, 1 right
     in-out property <string> result;
     callback paper-chosen(int);
     callback caliper-edited();
@@ -272,6 +273,21 @@ export component CoverPanel inherits Modal {
                 maximum: 10;
                 edited => { CoverDlg.update(); }
             }
+        }
+        Row {
+            label: T.t("spine");
+            label-width: 170px;
+            SegText {
+                items: [T.t("spine_left"), T.t("spine_right")];
+                current: CoverDlg.spine;
+                selected(i) => { CoverDlg.spine = i; }
+            }
+            Text {
+                text: CoverDlg.spine == 1 ? T.t("cover_front_left") : T.t("cover_front_right");
+                color: Theme.text-dim;
+                vertical-alignment: center;
+            }
+            Rectangle { }
         }
         Text {
             text: CoverDlg.result;
@@ -1277,6 +1293,7 @@ export component WizardPanel inherits Modal {
 export global FoldDlg {
     in-out property <bool> open;
     in-out property <int> sheets: 3;
+    in-out property <bool> rtl;      // spine on the right
 }
 
 export component FoldPanel inherits Modal {
@@ -1309,8 +1326,8 @@ export component FoldPanel inherits Modal {
             // side by side (smaller), then they go into one stack
             for k in root.shown: sht := Rectangle {
                 property <int> sheet: root.shown - k;      // shown sheet number, last first
-                property <int> left: root.pages - 2 * self.sheet + 2;
-                property <int> right: 2 * self.sheet - 1;
+                property <int> last: root.pages - 2 * self.sheet + 2;
+                property <int> first: 2 * self.sheet - 1;
                 property <length> h0: min(root.sh, (root.stage-w - 24px - (root.shown - 1) * 14px) / root.shown / 1.4);
                 property <length> row-w: root.shown * self.h0-w + (root.shown - 1) * 14px;
                 property <length> h0-w: self.h0 * 1.4;
@@ -1318,14 +1335,15 @@ export component FoldPanel inherits Modal {
                 height: root.phase == 0 ? self.h0 : root.sh;
                 width: self.height * 1.4;
                 x: root.phase == 0 ? (parent.width - self.row-w) / 2 + (self.sheet - 1) * (self.h0-w + 14px)
-                    : root.phase == 3 ? self.xs - root.sw / 4 - 40px : self.xs;
+                    : root.phase == 3 ? self.xs + (FoldDlg.rtl ? root.sw / 4 : -root.sw / 4) - 40px : self.xs;
                 y: root.phase == 0 ? (parent.height - self.h0) / 2 - 14px : (parent.height - root.sh) / 2 + (self.sheet - 1) * 3px - 8px;
                 animate x, y, height { duration: 900ms; easing: ease-in-out; }
-                // left page: folds away behind the right one
+                // the page with the last number folds away behind page 1's half: the left one,
+                // with the spine on the right the right one
                 Rectangle {
                     property <length> full: sht.width / 2;
                     width: root.phase >= 2 ? 0px : self.full;
-                    x: self.full - self.width;
+                    x: FoldDlg.rtl ? self.full : self.full - self.width;
                     height: parent.height;
                     background: white;
                     border-width: 1px;
@@ -1333,22 +1351,22 @@ export component FoldPanel inherits Modal {
                     clip: true;
                     animate width { duration: 900ms; easing: ease-in-out; }
                     Text {
-                        text: sht.left;
+                        text: sht.last;
                         font-size: sht.height * 0.25;
                         font-weight: 600;
                         color: #3a3f4b;
                     }
                 }
-                // right page
+                // the half with page 1
                 Rectangle {
-                    x: sht.width / 2;
+                    x: FoldDlg.rtl ? 0px : sht.width / 2;
                     width: sht.width / 2;
                     height: parent.height;
                     background: white;
                     border-width: 1px;
                     border-color: #b8bcc6;
                     Text {
-                        text: sht.right;
+                        text: sht.first;
                         font-size: sht.height * 0.25;
                         font-weight: 600;
                         color: sht.sheet == 1 ? #6b7cf0 : #3a3f4b;
@@ -1376,7 +1394,9 @@ export component FoldPanel inherits Modal {
                     y: parent.height + 6px;
                     width: parent.width;
                     horizontal-alignment: center;
-                    text: T.f("fold_sheet", "n=" + sht.sheet) + "\n" + T.f("fold_back", "a=" + (2 * sht.sheet) + "|b=" + (root.pages - 2 * sht.sheet + 1));
+                    text: T.f("fold_sheet", "n=" + sht.sheet) + "\n" + (FoldDlg.rtl
+                        ? T.f("fold_back", "a=" + (root.pages - 2 * sht.sheet + 1) + "|b=" + (2 * sht.sheet))
+                        : T.f("fold_back", "a=" + (2 * sht.sheet) + "|b=" + (root.pages - 2 * sht.sheet + 1)));
                     font-size: 11px;
                     color: Theme.text-dim;
                     opacity: root.phase == 0 ? 1 : 0;
@@ -1447,6 +1467,7 @@ export global SigFoldDlg {
     in-out property <bool> open;
     in-out property <[SigInfo]> sigs;
     in-out property <bool> sewn;
+    in-out property <bool> rtl;      // spine on the right
 }
 
 export component SigFoldPanel inherits Modal {
@@ -1513,7 +1534,7 @@ export component SigFoldPanel inherits Modal {
                 }
                 // the signature's thickness lines when folded
                 for l in min(6, sg.pages / 4): Rectangle {
-                    x: parent.width - 3px - l * 2px;
+                    x: SigFoldDlg.rtl ? 2px + l * 2px : parent.width - 3px - l * 2px;
                     width: 1px;
                     height: parent.height;
                     background: #c9ccd5;
@@ -2027,6 +2048,8 @@ export global SaveDlg {
     in-out property <string> standard;
     in-out property <string> run;
     in-out property <string> numbering;   // numbers on the pieces, "" when off
+    in-out property <string> spine;       // the side of the spine, "" when left as usual
+    in-out property <bool> spine-warn;
     in-out property <string> folder;
     in-out property <string> ink;
     in-out property <bool> ink-warn;
@@ -2085,6 +2108,19 @@ export component SavePanel inherits Modal {
                     Icon { source: @image-url("icons/hash.svg"); tint: Theme.accent; width: 14px; height: 14px; }
                 }
                 Text { text: SaveDlg.numbering; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; min-width: 0px; }
+            }
+        }
+        if SaveDlg.spine != "": Row {
+            label: T.t("sum_spine");
+            label-width: 110px;
+            HorizontalLayout {
+                spacing: 6px;
+                if SaveDlg.spine-warn: VerticalLayout {
+                    alignment: start;
+                    padding-top: 1px;
+                    Icon { source: @image-url("icons/triangle-alert.svg"); tint: Theme.warn; width: 14px; height: 14px; }
+                }
+                Text { text: SaveDlg.spine; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; min-width: 0px; }
             }
         }
         Row {

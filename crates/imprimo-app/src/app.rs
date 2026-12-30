@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use imprimo_core::analyze::{analyze, fmt_g, parse_range, spread_pages, PageInfo};
+use imprimo_core::analyze::{analyze, analyze_for, fmt_g, parse_range, reads_right_to_left, spread_pages, PageInfo};
 use imprimo_core::crease::{crease_spec, detect_any, format_positions, parse_positions, Detected, PRESETS as CREASE_PRESETS};
 use imprimo_core::export::{export_outputs, open_pdf, output_paths, resolve_export, ExportWants, LoadedLayer};
 use imprimo_core::geom::{mm, to_mm, Matrix};
@@ -146,7 +146,7 @@ pub struct App {
     main_findings: Option<Findings>,
     findings: Option<Findings>,
     infos: Option<Arc<Vec<PageInfo>>>,
-    infos_key: Option<(u64, bool)>,
+    infos_key: Option<(u64, bool, bool)>, // assumed bleed, split spreads, spine on the right
     pub layers: Vec<LayerEntry>,
     jobs: Vec<Job>,
     gang: Option<Gang>,
@@ -533,6 +533,7 @@ impl App {
             num_fields: if self.num_fields == vec![imprimo_core::settings::NumberField::default()] { vec![] } else { self.num_fields.clone() },
             slug: f.slug,
             creep: f.creep as f64,
+            spine: pick(&["left", "right"], f.spine),
             creep_mode: pick(&["shift", "scale"], f.creep_mode),
             blanks: pick(&["end", "before_back"], if mode == "signatures" { f.sig_blanks } else { f.blanks }),
             page_range: f.range.to_string(),
@@ -638,6 +639,7 @@ impl App {
         self.show_num_fields(ui);
         f.slug = s.slug;
         f.creep = s.creep as f32;
+        f.spine = idx(&["left", "right"], &s.spine).unwrap_or(0);
         f.creep_mode = idx(&["shift", "scale"], &s.creep_mode).unwrap_or(0);
         f.blanks = idx(&["end", "before_back"], &s.blanks).unwrap_or(0);
         f.sig_blanks = f.blanks;
@@ -783,10 +785,11 @@ impl App {
         let rng = f.range.trim().to_string();
         st.s_mode = ss(combo(&modes, f.mode) + &if !rng.is_empty() && st.range_enabled { format!("{sep}{rng}") } else { String::new() });
         st.s_gang = ss(tf("sum_jobs", &[("n", &self.jobs.len())]));
-        st.s_booklet = ss(tf(if f.creep_mode == 1 && f.creep > 0.0 { "sum_creep_scale" } else { "sum_creep" }, &[("mm", &num(f.creep as f64))]));
+        let spine = if f.spine == 1 { format!("{}{sep}", t("sum_spine_right")) } else { String::new() };
+        st.s_booklet = ss(spine.clone() + &tf(if f.creep_mode == 1 && f.creep > 0.0 { "sum_creep_scale" } else { "sum_creep" }, &[("mm", &num(f.creep as f64))]));
         let sigp = [t("sig_auto"), "4".into(), "8".into(), "16".into(), "32".into()];
         let bind = [t("binding_perfect"), t("binding_sewn")];
-        st.s_sig = ss(format!("{}{sep}{}", sigp.get(f.sig_pages as usize).cloned().unwrap_or_default(), bind.get(f.binding as usize).cloned().unwrap_or_default()));
+        st.s_sig = ss(format!("{spine}{}{sep}{}", sigp.get(f.sig_pages as usize).cloned().unwrap_or_default(), bind.get(f.binding as usize).cloned().unwrap_or_default()));
         let tt = if f.tile_target == 0 { t("tile_target_custom") } else { TILE_TARGETS[f.tile_target as usize].0.to_string() };
         st.s_tile = ss(format!("{tt}{sep}{} %", num(f.tile_scale as f64)));
         let key = self.sheet_key(ui);
@@ -901,6 +904,9 @@ impl App {
             parts.push(tf("card_sheets", &[("n", &p.n_sheets)]));
             parts.push(t(if p.sides.iter().any(|sd| sd.is_back) { "sum_duplex" } else { "sum_simplex" }));
         }
+        if f.spine == 1 && matches!(mode, "booklet" | "signatures") {
+            parts.push(t("sum_spine_right"));
+        }
         parts.push(tf("card_bleed", &[("mm", &num(f.bleed as f64))]));
         let run = self.update_run(ui);
         if let Some(r) = &run {
@@ -992,6 +998,9 @@ impl App {
         if !p.settings.contains_key("page_range") {
             s.page_range = ui.get_form().range.to_string();
         }
+        if p.spine().is_none() {
+            s.spine = self.read_settings(ui).spine;
+        }
         self.apply_settings(ui, &s, Some(&p.sheet_key));
         self.crease_key = None;
         self.changed(ui);
@@ -1006,7 +1015,11 @@ impl App {
         let mut m = 0;
         for i in 1..n as i32 {
             if let Some(p) = self.job_at(i) {
-                if p.sheet_key == key && presets::same(&p.to_settings(), &cur) {
+                let mut s = p.to_settings();
+                if p.spine().is_none() {
+                    s.spine = cur.spine.clone();
+                }
+                if p.sheet_key == key && presets::same(&s, &cur) {
                     m = i;
                     break;
                 }
@@ -1130,14 +1143,26 @@ impl App {
         if numbering_off {
             form.numbering = false;
         }
+        // a PDF that says it is read right to left gets its spine on the right, and the next
+        // one without it goes back to the left (a side chosen by hand stays)
+        let rtl = reads_right_to_left(&doc);
+        let was_rtl = self.store.bool("spine_auto", false);
+        self.store.set("spine_auto", rtl);
+        let spine_auto = rtl && !self.quiet_open && !self.loading;
+        if spine_auto {
+            form.spine = 1;
+        } else if was_rtl && !rtl {
+            form.spine = 0;
+        }
         ui.set_form(form);
         ui.set_run_qty(0.0);
         self.describe_source(ui);
         self.rebuild_layer_rows(ui);
         self.refresh(ui);
         self.sync_tabs(ui);
-        if numbering_off {
-            self.status(ui, &t("num_off_new"), 8);
+        let notes: Vec<String> = [(spine_auto, "spine_auto"), (numbering_off, "num_off_new")].iter().filter(|n| n.0).map(|n| t(n.1)).collect();
+        if !notes.is_empty() {
+            self.status(ui, &notes.join(" "), 8);
         }
         // three short tips the first time a PDF is open (Help → Tips shows them again)
         if !self.quiet_open && !self.store.bool("tips_done", false) && ui.get_level_known() {
@@ -1681,7 +1706,7 @@ impl App {
     fn load_layer(&self, ui: &AppWindow, path: &str, kind: &str) -> Result<LayerEntry, String> {
         let doc = self.pdf(path).map_err(|e| e.0)?;
         let s = self.read_settings(ui);
-        let infos = analyze(&doc, s.assume_bleed, s.split_spreads).map_err(|e| e.0)?;
+        let infos = analyze_for(&doc, &s).map_err(|e| e.0)?;
         let findings = scan(&doc, None);
         let kind = if kind.is_empty() { guess_kind(path, findings.spots.keys().map(|s| s.as_str())) } else { kind.to_string() };
         let layer = Layer::new(path, &kind);
@@ -1904,6 +1929,7 @@ impl App {
         self.sync_job(ui);
         let Some(src) = self.src.clone() else {
             self.plan = None;
+            ui.set_spine_warn(ss(""));
             self.update_nav(ui);
             self.update_picker(ui);
             ui.set_preview_message(ss(t("drop_here")));
@@ -1932,12 +1958,12 @@ impl App {
                 self.update_joined(&src, &s)?;
             }
             let src = self.joined.as_ref().map(|j| j.doc.clone()).unwrap_or(src);
-            let key = ((s.assume_bleed * 1000.0) as u64, s.split_spreads);
+            let key = ((s.assume_bleed * 1000.0) as u64, s.split_spreads, s.spine_right());
             if !self.gang_active && (self.infos.is_none() || self.infos_key != Some(key)) {
-                self.infos = Some(Arc::new(analyze(&src, s.assume_bleed, s.split_spreads)?));
+                self.infos = Some(Arc::new(analyze_for(&src, &s)?));
                 self.infos_key = Some(key);
                 for e in self.layers.iter_mut() {
-                    if let Ok(i) = analyze(&e.doc, s.assume_bleed, s.split_spreads) {
+                    if let Ok(i) = analyze_for(&e.doc, &s) {
                         e.infos = Arc::new(i);
                     }
                 }
@@ -1948,8 +1974,13 @@ impl App {
             }
             build_plan(self.infos.as_ref().unwrap(), &s, gang.as_deref())
         })();
+        let spine_warn = self.spine_warning(&s).map(t);
+        ui.set_spine_warn(ss(spine_warn.clone().unwrap_or_default()));
         let plan = match res {
-            Ok(p) => p,
+            Ok(mut p) => {
+                p.warnings.extend(spine_warn);
+                p
+            }
             Err(e) => {
                 self.plan = None;
                 ui.set_preview_message(ss(e.0));
@@ -2071,6 +2102,20 @@ impl App {
         let a = imprimo_core::render::format_number(&s.num_format, s.num_start);
         let b = imprimo_core::render::format_number(&s.num_format, s.num_start + s.num_count - 1);
         Some(tf(key, &[("a", &a), ("b", &b), ("n", &s.num_count), ("f", &self.num_fields.len().max(1))]))
+    }
+
+    /// The side of the spine does not match what the PDF says about its reading direction
+    /// (most PDFs say nothing, so a spine on the right is worth a look).
+    fn spine_warning(&self, s: &Settings) -> Option<&'static str> {
+        if !matches!(s.mode.as_str(), "booklet" | "signatures") {
+            return None;
+        }
+        let rtl = self.base.as_ref().is_some_and(|d| reads_right_to_left(d));
+        match (s.spine_right(), rtl) {
+            (true, false) => Some("warn_spine_right"),
+            (false, true) => Some("warn_spine_left"),
+            _ => None,
+        }
     }
 
     fn update_preflight(&self, ui: &AppWindow, s: &Settings) {
@@ -4876,6 +4921,13 @@ impl App {
         };
         g.set_run(ss(&run));
         g.set_numbering(ss(&self.numbering_line(&s, "sum_num_v").unwrap_or_default()));
+        let spine_warn = self.spine_warning(&s);
+        g.set_spine(ss(match spine_warn {
+            Some(k) => t(k),
+            None if s.spine_right() => t("sum_spine_ok"),
+            None => String::new(),
+        }));
+        g.set_spine_warn(spine_warn.is_some());
         g.set_ink(ss(&ink));
         g.set_ink_warn(ink_warn);
         g.set_errors(errors);

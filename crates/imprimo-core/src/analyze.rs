@@ -5,7 +5,8 @@ use lopdf::Document;
 
 use crate::geom::{intersect, mm, raw_to_visual, Matrix, Rect, IDENTITY};
 use crate::i18n::tf;
-use crate::pdf::{dict_get, inherited, num, page_ids, rect_of};
+use crate::pdf::{as_dict, as_name, dict_get, inherited, num, page_ids, rect_of};
+use crate::settings::Settings;
 use crate::ImposeError;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +74,30 @@ fn split(p: &PageInfo) -> Vec<PageInfo> {
         });
     }
     out
+}
+
+/// The PDF says that it is read right to left (/ViewerPreferences /Direction /R2L).
+pub fn reads_right_to_left(doc: &Document) -> bool {
+    let dir = || {
+        let prefs = as_dict(doc, doc.catalog().ok()?.get(b"ViewerPreferences").ok()?)?;
+        as_name(doc, prefs.get(b"Direction").ok()?)
+    };
+    dir().as_deref() == Some("R2L")
+}
+
+/// Page geometry for a job: with the spine on the right, a spread starts with its right half.
+pub fn analyze_for(doc: &Document, s: &Settings) -> Result<Vec<PageInfo>, ImposeError> {
+    let mut infos = analyze(doc, s.assume_bleed, s.split_spreads)?;
+    if s.spine_right() {
+        for i in 1..infos.len() {
+            if infos[i - 1].half == "left" && infos[i].half == "right" && infos[i - 1].pdf_page == infos[i].pdf_page {
+                infos.swap(i - 1, i);
+                infos[i - 1].index = i - 1;
+                infos[i].index = i;
+            }
+        }
+    }
+    Ok(infos)
 }
 
 /// Page geometry. With split_spreads, spread pages become two logical pages.
@@ -311,5 +336,37 @@ mod tests {
         assert!(parse_range_turns("2@90", 6).is_err());
         assert!(parse_range_turns("2@x", 6).is_err());
         assert!(parse_range_turns("@180", 6).is_err());
+    }
+
+    /// Cover, one spread, back cover, as exported from a layout program; `dir` = /Direction.
+    fn spreads_pdf(dir: &str) -> Document {
+        use lopdf::{dictionary, Object};
+        let mut doc = Document::with_version("1.6");
+        let pages = doc.new_object_id();
+        let kids: Vec<Object> = [100, 200, 100]
+            .iter()
+            .map(|w| doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages, "MediaBox" => vec![0.into(), 0.into(), (*w).into(), 150.into()] }).into())
+            .collect();
+        doc.objects.insert(pages, dictionary! { "Type" => "Pages", "Count" => 3, "Kids" => kids }.into());
+        let prefs = doc.add_object(dictionary! { "Direction" => Object::Name(dir.into()) });
+        let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages, "ViewerPreferences" => prefs });
+        doc.trailer.set("Root", root);
+        doc
+    }
+
+    #[test]
+    fn right_to_left_spreads() {
+        assert!(reads_right_to_left(&spreads_pdf("R2L")));
+        assert!(!reads_right_to_left(&spreads_pdf("L2R")));
+        let doc = spreads_pdf("R2L");
+        let halves = |mode: &str, spine: &str| -> Vec<String> {
+            let s = Settings { mode: mode.into(), spine: spine.into(), ..Settings::default() };
+            let infos = analyze_for(&doc, &s).unwrap();
+            assert!(infos.iter().enumerate().all(|(i, p)| p.index == i));
+            infos.into_iter().map(|p| p.half).collect()
+        };
+        assert_eq!(halves("booklet", "left"), ["", "left", "right", ""]);
+        assert_eq!(halves("booklet", "right"), ["", "right", "left", ""]);
+        assert_eq!(halves("sequential", "right"), ["", "left", "right", ""]);
     }
 }

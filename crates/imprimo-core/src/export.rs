@@ -4,7 +4,7 @@ use std::path::Path;
 
 use lopdf::{Dictionary, Document, Object, SaveOptions, Stream};
 
-use crate::analyze::{analyze, PageInfo};
+use crate::analyze::{analyze_for, reads_right_to_left, PageInfo};
 use crate::crease::{apply_detected, detect_any};
 use crate::i18n::{t, tf};
 use crate::pdf::{as_array, name, text_obj, Copier};
@@ -525,8 +525,23 @@ pub fn open_pdf(path: &str) -> Result<Document, ImposeError> {
 
 /// Impose one file in one go (command line, tests).
 pub fn impose_file(in_path: &str, out_path: &str, s: &Settings) -> Result<Plan, ImposeError> {
-    let src = crate::join::prepare(open_pdf(in_path)?, s)?;
-    let infos = analyze(&src, s.assume_bleed, s.split_spreads)?;
+    impose_doc(open_pdf(in_path)?, in_path, out_path, s)
+}
+
+/// Like `impose_file` with nobody watching (hot folder, batch): a PDF that says it is read
+/// right to left gets its spine on the right.
+pub fn impose_unattended(in_path: &str, out_path: &str, s: &Settings) -> Result<Plan, ImposeError> {
+    let doc = open_pdf(in_path)?;
+    let mut s = s.clone();
+    if reads_right_to_left(&doc) {
+        s.spine = "right".into();
+    }
+    impose_doc(doc, in_path, out_path, &s)
+}
+
+fn impose_doc(doc: Document, in_path: &str, out_path: &str, s: &Settings) -> Result<Plan, ImposeError> {
+    let src = crate::join::prepare(doc, s)?;
+    let infos = analyze_for(&src, s)?;
     let mut s = s.clone();
     if s.crease == "pdf" {
         apply_detected(&mut s, &detect_any(&src, &infos));
@@ -546,6 +561,7 @@ pub fn impose_file(in_path: &str, out_path: &str, s: &Settings) -> Result<Plan, 
 #[cfg(test)]
 mod progress_tests {
     use super::*;
+    use crate::analyze::analyze;
 
     fn job() -> (Document, Vec<PageInfo>, Plan, Settings) {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/05_brozura_A5_12_stran.pdf");

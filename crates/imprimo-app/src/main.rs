@@ -808,12 +808,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 .collect();
             let g = ui.global::<SigFoldDlg>();
             g.set_sigs(slint::ModelRc::new(slint::VecModel::from(sigs)));
-            g.set_sewn(a.read_settings(&ui).binding == "sewn");
+            let s = a.read_settings(&ui);
+            g.set_sewn(s.binding == "sewn");
+            g.set_rtl(s.spine_right());
             g.set_open(true);
             return;
         }
         let g = ui.global::<FoldDlg>();
         g.set_sheets(p.n_sheets.max(1) as i32);
+        g.set_rtl(a.read_settings(&ui).spine_right());
         g.set_open(true);
     });
     on!(on_wizard_at_start_changed, |ui, a, on: bool| {
@@ -1337,10 +1340,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     }).collect();
                     let g = ui.global::<SigFoldDlg>();
                     g.set_sigs(slint::ModelRc::new(slint::VecModel::from(sigs)));
+                    g.set_rtl(ui.get_form().spine == 1);
                     g.set_open(true);
                 }
                 "fold" => {
                     ui.global::<FoldDlg>().set_sheets(3);
+                    ui.global::<FoldDlg>().set_rtl(ui.get_form().spine == 1);
                     ui.global::<FoldDlg>().set_open(true);
                 }
                 w if w.starts_with("wizard") => {

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use imprimo_core::export::impose_file;
+use imprimo_core::export::impose_unattended;
 use imprimo_core::settings::Settings;
 
 pub const DONE: &str = "Imposed";
@@ -98,7 +98,7 @@ fn watch(dir: PathBuf, stop: Arc<AtomicBool>, settings: Arc<Mutex<(Settings, Str
                 let (s, preset) = settings.lock().map(|g| g.clone()).unwrap_or_default();
                 let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 let out = free_name(&dir.join(DONE), &format!("{stem}_imposed"), ".pdf");
-                let res = std::panic::catch_unwind(|| impose_file(&p.to_string_lossy(), &out.to_string_lossy(), &s));
+                let res = std::panic::catch_unwind(|| impose_unattended(&p.to_string_lossy(), &out.to_string_lossy(), &s));
                 match res {
                     Ok(Ok(_)) => {
                         let _ = std::fs::rename(&p, free_name(&dir.join(ORIGINALS), &stem, ".pdf"));
@@ -158,7 +158,7 @@ pub fn batch(
             let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let dir = out_dir.clone().unwrap_or_else(|| p.parent().map(|d| d.to_path_buf()).unwrap_or_default());
             let out = free_name(&dir, &format!("{stem}_imposed"), ".pdf");
-            let res = std::panic::catch_unwind(|| impose_file(&p.to_string_lossy(), &out.to_string_lossy(), &settings));
+            let res = std::panic::catch_unwind(|| impose_unattended(&p.to_string_lossy(), &out.to_string_lossy(), &settings));
             let r = match res {
                 Ok(Ok(_)) => Ok(out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
                 Ok(Err(e)) => {

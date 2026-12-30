@@ -27,6 +27,25 @@ impl Scheme {
     pub fn at(&self, col: usize, row: usize) -> &Panel {
         self.panels.iter().find(|p| p.col == col && p.row == row).expect("panel")
     }
+
+    /// The same folding mirrored left to right, for a spine on the right: the pages change
+    /// their places, their content is not mirrored.
+    pub fn mirrored(mut self) -> Scheme {
+        for p in &mut self.panels {
+            p.col = self.cols - 1 - p.col;
+        }
+        self.panels.sort_by_key(|p| (p.row, p.col));
+        for b in &mut self.spine_cols {
+            *b = self.cols - *b;
+        }
+        self.spine_cols.sort();
+        for (axis, b, _) in &mut self.fold_order {
+            if *axis == 'x' {
+                *b = self.cols - *b;
+            }
+        }
+        self
+    }
 }
 
 pub const SIZES: [usize; 4] = [32, 16, 8, 4];
@@ -189,5 +208,25 @@ mod tests {
             assert!(!sc.spine_cols.is_empty());
         }
         assert_eq!(split(104, 16), vec![16, 16, 16, 16, 16, 16, 8]);
+    }
+
+    #[test]
+    fn mirrored_for_a_spine_on_the_right() {
+        for k in SIZES {
+            let (a, b) = (scheme(k), scheme(k).mirrored());
+            for p in &a.panels {
+                let q = b.at(a.cols - 1 - p.col, p.row);
+                assert_eq!((q.front, q.back, q.rot), (p.front, p.back, p.rot));
+            }
+            // the pages at every spine fold still add up to k + 1
+            for &s in &b.spine_cols {
+                assert_eq!(b.at(s - 1, 0).front + b.at(s, 0).front, k + 1);
+            }
+            assert_eq!(a.spine_cols.len(), b.spine_cols.len());
+            // the first page is left of its spine fold: read right to left
+            let one = b.panels.iter().find(|p| p.front == 1).unwrap();
+            let right = if one.rot == 0 { one.col + 1 } else { one.col };
+            assert!(b.spine_cols.contains(&right), "{k}");
+        }
     }
 }

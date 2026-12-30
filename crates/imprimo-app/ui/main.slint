@@ -28,6 +28,7 @@ export struct Form {
     gutter-x: float,
     gutter-y: float,
     creep: float,
+    spine: int,          // left | right
     creep-mode: int,     // shift | scale
     blanks: int,         // end | before_back
     sig-pages: int,      // auto | 4 | 8 | 16 | 32
@@ -847,6 +848,7 @@ export component AppWindow inherits Window {
     in property <string> stat-size;
     in property <string> stat-usage;
     in property <int> warn-count;
+    in property <string> spine-warn;  // the spine side does not match the PDF, "" = fine
     in property <bool> can-undo;
     in property <bool> can-redo;
     callback undo();
@@ -2556,6 +2558,25 @@ export component AppWindow inherits Window {
                         open: root.sec3;
                         toggled(o) => { root.sec3 = o; root.section-toggled(3, o); }
                         Row {
+                            label: T.t("spine");
+                            SegText {
+                                items: [T.t("spine_left"), T.t("spine_right")];
+                                current: root.form.spine;
+                                selected(i) => { root.form.spine = i; root.changed(); }
+                            }
+                            Rectangle { }
+                        }
+                        if root.spine-warn == "": Hint { text: root.form.spine == 1 ? T.t("spine_right_tip") : T.t("spine_left_tip"); }
+                        if root.spine-warn != "": HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: start;
+                                padding-top: 1px;
+                                Icon { source: @image-url("icons/triangle-alert.svg"); tint: Theme.warn; width: 14px; height: 14px; }
+                            }
+                            Text { text: root.spine-warn; color: Theme.text; font-size: Theme.font-small; wrap: word-wrap; horizontal-stretch: 1; min-width: 0px; }
+                        }
+                        Row {
                             label: T.t("creep");
                             NumField {
                                 value <=> root.form.creep;
@@ -2615,6 +2636,25 @@ export component AppWindow inherits Window {
                         context: true;
                         open: root.sec4;
                         toggled(o) => { root.sec4 = o; root.section-toggled(4, o); }
+                        Row {
+                            label: T.t("spine");
+                            SegText {
+                                items: [T.t("spine_left"), T.t("spine_right")];
+                                current: root.form.spine;
+                                selected(i) => { root.form.spine = i; root.changed(); }
+                            }
+                            Rectangle { }
+                        }
+                        if root.spine-warn == "": Hint { text: root.form.spine == 1 ? T.t("spine_right_tip") : T.t("spine_left_tip"); }
+                        if root.spine-warn != "": HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: start;
+                                padding-top: 1px;
+                                Icon { source: @image-url("icons/triangle-alert.svg"); tint: Theme.warn; width: 14px; height: 14px; }
+                            }
+                            Text { text: root.spine-warn; color: Theme.text; font-size: Theme.font-small; wrap: word-wrap; horizontal-stretch: 1; min-width: 0px; }
+                        }
                         Row {
                             label: T.t("sig_pages");
                             ComboBox {

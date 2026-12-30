@@ -767,9 +767,12 @@ fn plan_booklet(pages: &[usize], w: f64, h: f64, s: &Settings, bleed: f64) -> Re
         } else {
             right.dx = -d;
         }
-        let entries = [(left, padded[p - 1 - 2 * k], padded[p - 2 - 2 * k]), (right, padded[2 * k], padded[2 * k + 1])];
+        let (last, first) = ((p - 2 * k, p - 1 - 2 * k), (2 * k + 1, 2 * k + 2)); // (front, back)
+        // spine on the right: the first page is on the left of the fold
+        let (a, b) = if s.spine_right() { (first, last) } else { (last, first) };
+        let entries = [(left, padded[a.0 - 1], padded[a.1 - 1]), (right, padded[b.0 - 1], padded[b.1 - 1])];
         let mut new = sheet_sides(k + 1, &entries, sw, sh, s, bleed, true, FLIP_BOOK, &[x0 + w], &[]);
-        let nos = [(p - 2 * k, 2 * k + 1), (p - 1 - 2 * k, 2 * k + 2)];
+        let nos = [(a.0, b.0), (a.1, b.1)];
         for (side, (a, b)) in new.iter_mut().zip(nos) {
             side.items[0].no = Some(a);
             side.items[1].no = Some(b);
@@ -865,6 +868,7 @@ fn plan_signatures(pages: &[usize], w: f64, h: f64, s: &Settings, bleed: f64) ->
     let mirror_x = (s.duplex_flip == "long") == portrait;
     let mut sides = vec![];
     let mut start = 0;
+    let scheme = |k: usize| if s.spine_right() { scheme(k).mirrored() } else { scheme(k) };
     let main = scheme(size);
     for (no, &k) in sizes.iter().enumerate() {
         let no = no + 1;
@@ -1035,6 +1039,45 @@ mod tests {
         assert!((x1 - it.trim[0]).abs() < 1e-6 && (y1 - it.trim[1]).abs() < 1e-6);
         let (a, _) = apply(&items[0].matrix, 0.0, 0.0);
         assert!((a - items[0].trim[0]).abs() < 1e-6);
+    }
+
+    /// Page numbers of every sheet side, from left to right in the bottom row.
+    fn rows(mode: &str, spine: &str, flip: &str, n: usize) -> Vec<Vec<usize>> {
+        let (w, h) = (mm(105.0), mm(148.0));
+        let infos: Vec<PageInfo> = (0..n).map(|i| PageInfo { index: i, pdf_page: i, ..PageInfo::blank(w, h) }).collect();
+        let s = Settings { mode: mode.into(), spine: spine.into(), duplex_flip: flip.into(), fit_sheet: true, ..Settings::default() };
+        let plan = build_plan(&infos, &s, None).unwrap();
+        plan.sides
+            .iter()
+            .map(|side| {
+                let y = side.items.iter().map(|it| it.trim[1]).fold(f64::INFINITY, f64::min);
+                let mut row: Vec<_> = side.items.iter().filter(|it| (it.trim[1] - y).abs() < 1.0).collect();
+                row.sort_by(|a, b| a.trim[0].total_cmp(&b.trim[0]));
+                row.iter()
+                    .map(|it| {
+                        let page = it.page.unwrap() + 1;
+                        assert!(it.no.is_none_or(|no| no == page), "the printed page number is the page");
+                        page
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn spine_on_the_right_swaps_the_pages() {
+        // turned like a book page (the block is wider than high, so along the short edge)
+        assert_eq!(rows("booklet", "left", "short", 8), [vec![8, 1], vec![2, 7], vec![6, 3], vec![4, 5]]);
+        assert_eq!(rows("booklet", "right", "short", 8), [vec![1, 8], vec![7, 2], vec![3, 6], vec![5, 4]]);
+        for flip in ["long", "short"] {
+            for n in [4, 8, 16, 32] {
+                let (l, r) = (rows("signatures", "left", flip, n), rows("signatures", "right", flip, n));
+                let turned: Vec<Vec<usize>> = l.iter().map(|row| row.iter().rev().cloned().collect()).collect();
+                assert_eq!(r, turned, "{flip} {n}");
+            }
+        }
+        // the setting means nothing for flat products
+        assert_eq!(rows("sequential", "right", "long", 4), rows("sequential", "left", "long", 4));
     }
 
     /// Where the page edges land, measured from the fold: (spine edge, outer edge, height).

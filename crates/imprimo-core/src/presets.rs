@@ -70,6 +70,7 @@ fn builtin(key: &str, sheet_key: &str, over: Value) -> Preset {
             d.insert(k, v);
         }
     }
+    d.remove("spine"); // depends on the language of the PDF, not on the kind of job
     Preset { name: key.into(), sheet_key: sheet_key.into(), settings: d, builtin: key.into() }
 }
 
@@ -89,6 +90,15 @@ pub fn builtins() -> Vec<Preset> {
         builtin("preset_gang_cards", SRA3, json!({"mode": "gang", "duplex": true, "bleed": 2.0, "gutter_x": 4.0, "gutter_y": 4.0})),
         builtin("preset_poster", "A4 (210 × 297)", json!({"mode": "tile", "margin": 10.0, "tile_overlap": 10.0})),
     ]
+}
+
+impl Preset {
+    /// The side of the spine this preset sets; None = it keeps the current one (built-in
+    /// presets, presets of flat products, presets saved before 0.9.1).
+    pub fn spine(&self) -> Option<&str> {
+        let get = |k: &str| self.settings.get(k).and_then(|v| v.as_str());
+        get("spine").filter(|_| matches!(get("mode"), Some("booklet" | "signatures")))
+    }
 }
 
 /// True when two settings describe the same job (ignoring page range and detected creases).

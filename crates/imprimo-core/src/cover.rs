@@ -99,7 +99,7 @@ impl Builder {
 }
 
 /// An empty cover PDF with guides (a layer visible on screen, never printed).
-pub fn write_template(path: &str, w_mm: f64, h_mm: f64, spine_mm: f64, bleed_mm: f64, hinge_mm: f64, info: &str) -> Result<(), ImposeError> {
+pub fn write_template(path: &str, w_mm: f64, h_mm: f64, spine_mm: f64, bleed_mm: f64, hinge_mm: f64, spine_right: bool, info: &str) -> Result<(), ImposeError> {
     let (w, h, s, b) = (mm(w_mm), mm(h_mm), mm(spine_mm), mm(bleed_mm));
     let cw = 2.0 * w + s;
     let mut bl = Builder::new();
@@ -118,23 +118,23 @@ pub fn write_template(path: &str, w_mm: f64, h_mm: f64, spine_mm: f64, bleed_mm:
     g.set("Usage", Object::Dictionary(usage));
     let ocg = bl.doc.add_object(g);
 
-    let (x_back, x_spine, x_front) = (b, b + w, b + w + s);
+    let (x_left, x_spine, x_right) = (b, b + w, b + w + s);
     let safe = mm(5.0);
     let mut ops = vec!["/OC /G BDC q".to_string()];
     ops.push(format!("0.5 w 0 1 0 0 K {} S", re(&[0.25, 0.25, cw + 2.0 * b - 0.25, h + 2.0 * b - 0.25])));
     ops.push(format!("0.75 w 1 0 0 0 K {} S", re(&[b, b, b + cw, b + h])));
     ops.push("[1 2] 0 d 0.4 w 0 0 0 0.45 K".into());
-    for x in [x_back, x_front] {
+    for x in [x_left, x_right] {
         ops.push(format!("{} S", re(&[x + safe, b + safe, x + w - safe, b + h - safe])));
     }
     ops.push("[4 2] 0 d 0.75 w 0 1 1 0 K".into());
-    for x in [x_spine, x_front] {
+    for x in [x_spine, x_right] {
         ops.push(format!("{} 0 m {} {} l S", n(x), n(x), n(h + 2.0 * b)));
     }
     if hinge_mm > 0.0 {
         let hh = mm(hinge_mm);
         ops.push("[1 1.5] 0 d".into());
-        for x in [x_spine - hh, x_front + hh] {
+        for x in [x_spine - hh, x_right + hh] {
             ops.push(format!("{} 0 m {} {} l S", n(x), n(x), n(h + 2.0 * b)));
         }
     }
@@ -148,12 +148,14 @@ pub fn write_template(path: &str, w_mm: f64, h_mm: f64, spine_mm: f64, bleed_mm:
         format!("BT /F1 {} Tf {} {} Td ({s}) Tj ET", n(size), n(if center { x - w / 2.0 } else { x }), n(y))
     };
     ops.push("0 0 0 0.55 k".into());
-    ops.push(text(x_back + w / 2.0, b + h / 2.0, 14.0, &t("cover_tpl_back"), true, false));
-    ops.push(text(x_front + w / 2.0, b + h / 2.0, 14.0, &t("cover_tpl_front"), true, false));
+    // seen from outside, the front cover is right of the spine; with the spine on the right, left
+    let (left, right) = if spine_right { ("cover_tpl_front", "cover_tpl_back") } else { ("cover_tpl_back", "cover_tpl_front") };
+    ops.push(text(x_left + w / 2.0, b + h / 2.0, 14.0, &t(left), true, false));
+    ops.push(text(x_right + w / 2.0, b + h / 2.0, 14.0, &t(right), true, false));
     let size = (s * 0.6).clamp(4.0, 9.0);
     ops.push(text(x_spine + s / 2.0, b + h / 2.0, size, &tf("cover_tpl_spine", &[("s", &num_txt(spine_mm))]), true, true));
     if !info.is_empty() {
-        ops.push(text(x_back + safe, b + safe + 2.0, 6.0, info, false, false));
+        ops.push(text(x_left + safe, b + safe + 2.0, 6.0, info, false, false));
     }
     ops.push("Q EMC".into());
 
@@ -210,7 +212,8 @@ fn err_size(w: f64, h: f64, w_mm: f64, h_mm: f64) -> ImposeError {
 
 /// Opened cover (back | spine | front) from `src_path`: 1–2 pages of the whole cover,
 /// 2 pages (front, back) or 4 pages (front, inside front, inside back, back).
-pub fn assemble(src_path: &str, out_path: &str, w_mm: f64, h_mm: f64, spine_mm: f64) -> Result<CoverResult, ImposeError> {
+/// With `spine_right` (books read right to left) it is front | spine | back.
+pub fn assemble(src_path: &str, out_path: &str, w_mm: f64, h_mm: f64, spine_mm: f64, spine_right: bool) -> Result<CoverResult, ImposeError> {
     let (w, h) = (mm(w_mm), mm(h_mm));
     let mut s = mm(spine_mm);
     let mut warnings = vec![];
@@ -250,6 +253,10 @@ pub fn assemble(src_path: &str, out_path: &str, w_mm: f64, h_mm: f64, spine_mm: 
     let full = [0.0, 0.0, cw + 2.0 * b, h + 2.0 * b];
     let left = [0.0, 0.0, b + w, h + 2.0 * b];
     let right = [b + w + s, 0.0, cw + 2.0 * b, h + 2.0 * b];
+    let pair = |l: usize, r: usize| {
+        let (l, r) = if spine_right { (r, l) } else { (l, r) };
+        vec![(l, b, left), (r, b + w + s, right)]
+    };
     let sides: Vec<Vec<(usize, f64, Rect)>> = if whole {
         let mut v = vec![vec![(0, b, full)]];
         if infos.len() == 2 {
@@ -257,9 +264,9 @@ pub fn assemble(src_path: &str, out_path: &str, w_mm: f64, h_mm: f64, spine_mm: 
         }
         v
     } else if infos.len() == 2 {
-        vec![vec![(1, b, left), (0, b + w + s, right)]]
+        vec![pair(1, 0)]
     } else {
-        vec![vec![(3, b, left), (0, b + w + s, right)], vec![(1, b, left), (2, b + w + s, right)]]
+        vec![pair(3, 0), pair(1, 2)]
     };
 
     let mut bl = Builder::new();
@@ -318,19 +325,65 @@ fn free_name(path: &Path) -> std::path::PathBuf {
 
 /// A cover ready for imposing: a whole opened cover is used as it is; front and back as
 /// separate pages are joined into “<name>_cover.pdf” next to the source (never overwritten).
-pub fn prepare(src_path: &str, w_mm: f64, h_mm: f64, spine_mm: f64) -> Result<CoverResult, ImposeError> {
+pub fn prepare(src_path: &str, w_mm: f64, h_mm: f64, spine_mm: f64, spine_right: bool) -> Result<CoverResult, ImposeError> {
     let src = open_pdf(src_path)?;
     let infos = analyze(&src, 0.0, false)?;
     let whole = infos.first().is_some_and(|p| p.vis_w > 1.5 * mm(w_mm));
     if !whole {
         let stem = Path::new(src_path).with_extension("");
         let out = free_name(Path::new(&format!("{}{}.pdf", stem.display(), t("cover_file_sfx"))));
-        return assemble(src_path, &out.to_string_lossy(), w_mm, h_mm, spine_mm);
+        return assemble(src_path, &out.to_string_lossy(), w_mm, h_mm, spine_mm, spine_right);
     }
     let tmp = free_name(&std::env::temp_dir().join("imprimo_cover_check.pdf"));
-    let res = assemble(src_path, &tmp.to_string_lossy(), w_mm, h_mm, spine_mm);
+    let res = assemble(src_path, &tmp.to_string_lossy(), w_mm, h_mm, spine_mm, spine_right);
     let _ = std::fs::remove_file(&tmp);
     let mut res = res?;
     res.path = src_path.into();
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source pages of every cover side, from left to right.
+    fn sides(pages: usize, spine_right: bool) -> Vec<Vec<usize>> {
+        let dir = std::env::temp_dir().join(format!("imprimo-cover-{}-{pages}-{spine_right}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, out) = (dir.join("in.pdf"), dir.join("out.pdf"));
+        let mut bl = Builder::new();
+        for _ in 0..pages {
+            bl.add_page(mm(100.0), mm(150.0), Dictionary::new(), "");
+        }
+        bl.finish(Dictionary::new()).save(&src).unwrap();
+        assemble(&src.to_string_lossy(), &out.to_string_lossy(), 100.0, 150.0, 8.0, spine_right).unwrap();
+        let doc = open_pdf(&out.to_string_lossy()).unwrap();
+        let res = page_ids(&doc)
+            .into_iter()
+            .map(|id| {
+                let ops = String::from_utf8(crate::pdf::page_content(&doc, id).unwrap()).unwrap();
+                let mut placed: Vec<(f64, usize)> = ops
+                    .lines()
+                    .filter(|l| l.contains(" Do"))
+                    .map(|l| {
+                        let x = l.split(" cm").next().unwrap().split_whitespace().rev().nth(1).unwrap().parse().unwrap();
+                        (x, l.split("/P").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap())
+                    })
+                    .collect();
+                placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+                placed.into_iter().map(|p| p.1).collect()
+            })
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        res
+    }
+
+    #[test]
+    fn front_cover_beside_the_right_side_of_the_spine() {
+        // pages: front, back – or front, inside front, inside back, back
+        assert_eq!(sides(2, false), [[1, 0]]);
+        assert_eq!(sides(2, true), [[0, 1]]);
+        assert_eq!(sides(4, false), [[3, 0], [1, 2]]);
+        assert_eq!(sides(4, true), [[0, 3], [2, 1]]);
+    }
 }
