@@ -151,15 +151,32 @@ export global Relayout {
     in-out property <int> n;
 }
 
+// "Show me where it is": the panel scrolls to a section and marks it for a moment.
+export global Spot {
+    in-out property <int> section: 0;   // 0 = none
+    in-out property <int> tick;
+    in-out property <length> y;
+    in-out property <int> found;
+}
+
 // Inspector group: title, gray summary of the values when closed, collapsible body.
 export component Section inherits VerticalLayout {
     in property <string> title;
     in property <string> summary;
     in property <bool> context;
     in property <bool> open: true;
+    in property <int> spot: -1;         // its number for Spot
     callback toggled(bool);
+    property <int> tick: Spot.tick;
+    changed tick => {
+        if Spot.section == root.spot {
+            Spot.y = root.absolute-position.y;
+            Spot.found += 1;
+        }
+    }
     Rectangle {
         height: 32px;
+        background: Spot.section == root.spot ? Theme.selected : transparent;
         TouchArea {
             mouse-cursor: pointer;
             clicked => { root.toggled(!root.open); }
@@ -220,9 +237,45 @@ export component Section inherits VerticalLayout {
 }
 
 // Label + field in one row.
+// Question marks next to settings: a click opens a drawing of what the setting does.
+export global Help {
+    in-out property <bool> on: true;      // Settings
+    callback ask(string);
+}
+
+export component HelpMark inherits Rectangle {
+    in property <string> topic;
+    width: 18px;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: ta.has-hover ? Theme.accent : Theme.border;
+        background: ta.has-hover ? Theme.selected : Theme.control;
+        Text {
+            text: "?";
+            font-size: 11px;
+            font-weight: 600;
+            color: ta.has-hover ? Theme.selected-text : Theme.text-dim;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Tip.hover(false, "", 0, 0);
+                Help.ask(root.topic);
+            }
+            changed has-hover => {
+                Tip.hover(self.has-hover, T.t("help_tip"), root.absolute-position.x + root.width / 2, self.absolute-position.y + 24px);
+            }
+        }
+    }
+}
+
 export component Row inherits HorizontalLayout {
     in property <string> label;
     in property <length> label-width: 96px;
+    in property <string> help;     // topic of a question mark at the end
     spacing: 8px;
     Label {
         text: root.label;
@@ -230,23 +283,26 @@ export component Row inherits HorizontalLayout {
         overflow: elide;
     }
     @children
+    if root.help != "" && Help.on: HelpMark { topic: root.help; }
 }
 
 export component Button inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> primary;
+    in property <bool> danger;      // removes something
     in property <bool> enabled: true;
     callback clicked();
     height: Theme.h;
     vertical-stretch: 0;
     min-width: lay.preferred-width;
     border-radius: Theme.radius;
-    background: !root.enabled ? Theme.control.with-alpha(0.5)
+    background: root.danger ? Theme.error.with-alpha(ta.pressed ? 0.3 : ta.has-hover ? 0.2 : 0.1)
+        : !root.enabled ? Theme.control.with-alpha(0.5)
         : root.primary ? (ta.pressed ? Theme.accent.darker(0.1) : ta.has-hover ? Theme.accent-hover : Theme.accent)
         : ta.pressed ? Theme.control-press : ta.has-hover ? Theme.control-hover : Theme.control;
     border-width: root.primary ? 0px : 1px;
-    border-color: Theme.border;
+    border-color: root.danger ? Theme.error.with-alpha(0.6) : Theme.border;
     lay := HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
@@ -258,12 +314,12 @@ export component Button inherits Rectangle {
                 source: root.icon;
                 width: 15px;
                 height: 15px;
-                tint: !root.enabled ? Theme.text-faint : root.primary ? Theme.accent-text : Theme.text-dim;
+                tint: !root.enabled ? Theme.text-faint : root.danger ? Theme.error : root.primary ? Theme.accent-text : Theme.text-dim;
             }
         }
         Text {
             text: root.text;
-            color: !root.enabled ? Theme.text-faint : root.primary ? Theme.accent-text : Theme.text;
+            color: !root.enabled ? Theme.text-faint : root.danger ? Theme.error : root.primary ? Theme.accent-text : Theme.text;
             font-size: Theme.font;
             font-weight: root.primary ? 600 : 400;
             vertical-alignment: center;
@@ -881,6 +937,7 @@ export struct SegItem {
     label: string,  // short name under the icon
     tip: string,    // the full name (tooltip)
     value: int,     // what `current` holds when this tile is chosen
+    pic: image,     // a small drawing instead of the icon
 }
 
 // The imposition modes: tiles of one size with an icon and a short name (up to two lines),
@@ -891,7 +948,8 @@ export component Segmented inherits Rectangle {
     in property <int> columns: 4;
     callback selected(int);
     property <length> gap: 4px;
-    property <length> tile-h: 52px;
+    property <bool> drawn: root.items[0].pic.width > 0;
+    property <length> tile-h: root.drawn ? 76px : 52px;
     property <int> rows: (root.items.length + root.columns - 1) / root.columns;
     property <length> cell: (self.width - (root.columns - 1) * root.gap) / root.columns;
     height: root.rows * root.tile-h + (root.rows - 1) * root.gap;
@@ -912,7 +970,16 @@ export component Segmented inherits Rectangle {
             spacing: 4px;
             padding-left: 3px;
             padding-right: 3px;
-            HorizontalLayout {
+            if root.drawn: HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: it.pic;
+                    height: 40px;
+                    width: 54px;
+                    image-fit: contain;
+                }
+            }
+            if !root.drawn: HorizontalLayout {
                 alignment: center;
                 Icon {
                     source: it.icon;
@@ -1022,6 +1089,13 @@ export component Tabs inherits HorizontalLayout {
 
 // Vertical scroll area with a thin scrollbar.
 export component ScrollView inherits Rectangle {
+    in property <bool> follows-spot;
+    property <int> found: Spot.found;
+    changed found => {
+        if root.follows-spot {
+            fl.viewport-y = min(0px, max(root.height - fl.viewport-height, fl.viewport-y - (Spot.y - root.absolute-position.y)));
+        }
+    }
     clip: true;
     preferred-height: col.preferred-height;
     fl := Flickable {

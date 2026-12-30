@@ -18,3 +18,6 @@ moxcms = { version = "0.8", features = ["any_to_any"] }
 jpeg-decoder = "0.3"
 jpeg-encoder = "0.6"
 flate2 = "1"
+subsetter = "0.2"
+qrcodegen = "1.8"
+encoding_rs = "0.8"

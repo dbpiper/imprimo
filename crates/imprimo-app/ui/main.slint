@@ -1,11 +1,12 @@
 // Imprimo main window: panel with the steps on the left, preview on the right.
 
 import { Palette } from "std-widgets.slint";
-import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, ToolBoxButton, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem } from "widgets.slint";
+import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, ToolBoxButton, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem, Spot, Help, HelpMark } from "widgets.slint";
+import { StartScreen, FixItem } from "start.slint";
 
-import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
+import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, CutDlg, CutPanel, CutRow, HelpDlg, HelpPanel, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
 
-export { SaveDlg, ExportDlg, NoteDlg, NoteButton, Relayout, ShortcutsDlg, T, Theme, CheckItem, IssueItem, SegItem, InputDlg, PresetsDlg, CoverDlg, SpotsDlg, SpotRow, ExamplesDlg, Lesson, AboutDlg, TextDlg, SettingsDlg, WelcomeDlg, WizardDlg, FoldDlg, SigFoldDlg, SigInfo, HotDlg, BatchDlg, BatchRow, SheetDlg, SheetRow, Palette }
+export { CutDlg, CutRow, HelpDlg, Help, SaveDlg, ExportDlg, NoteDlg, NoteButton, Relayout, ShortcutsDlg, T, Theme, CheckItem, IssueItem, SegItem, InputDlg, PresetsDlg, CoverDlg, SpotsDlg, SpotRow, ExamplesDlg, Lesson, AboutDlg, TextDlg, SettingsDlg, WelcomeDlg, WizardDlg, FoldDlg, SigFoldDlg, SigInfo, HotDlg, BatchDlg, BatchRow, SheetDlg, SheetRow, Palette }
 
 // Every value of the panel; Rust turns it into imprimo_core::Settings.
 export struct Form {
@@ -58,6 +59,8 @@ export struct Form {
     num-count: float,
     num-start: float,
     num-format: string,
+    num-source: int,     // count | table
+    num-table: string,   // path of the CSV file
     num-x: float,
     num-y: float,
     num-size: float,
@@ -204,6 +207,16 @@ export struct NumFieldUi {
     sw: float,
     pad: float,
     radius: float,
+    qr: bool,
+    side: float,         // QR code: its side (mm)
+    kind: int,           // number, text, QR code
+    link: bool,          // the QR code opens a page: base + text
+    base: string,
+    text: string,        // with columns in braces
+    before: string,      // the texts around its only column
+    after: string,
+    column: int,         // the columns, number of the piece, own text, nothing
+    value: string,       // what it says on the shown piece
 }
 
 export struct SepRow {
@@ -333,6 +346,8 @@ export struct NumGhost {
     tw: length,
     th: length,
     text: string,
+    qr: image,          // a QR code with its white edge (4 modules) instead of the text
+    old: bool,          // veils the place it is dragged from
     size: length,       // font size
     color: color,
     fill: color,        // transparent = none
@@ -613,6 +628,7 @@ export component AppWindow inherits Window {
     in-out property <bool> sec14: true;
     in-out property <bool> sec15: true;
     in-out property <bool> sec16: true;
+    in-out property <bool> sec17: true;
     // print run and paper: inputs and the computed lines (empty when no run is entered)
     in-out property <float> run-qty;
     in-out property <float> run-setup: 10;
@@ -772,7 +788,31 @@ export component AppWindow inherits Window {
     callback view-hover(length, length);
     in-out property <bool> space-hand;      // Space held: the hand for a moment
     callback num-field-edit(int, string, float);
-    callback num-field-add();
+    callback num-field-add(int);          // number, text, QR code
+    callback num-field-text(int, int, string);   // item, part (address, own text, before, after), text
+    callback num-field-pick(int, int);
+    callback num-item-opened(int);
+    in-out property <int> num-open;               // the item shown whole in the panel
+    in-out property <bool> num-look;              // its look and place too
+    // texts for the pieces from a table
+    callback num-source-chosen(bool);
+    callback pick-table();
+    callback data-row-go(int);
+    in property <[string]> data-columns;
+    in property <[string]> data-ends;     // … for the end of an address: also nothing
+    in property <string> data-file;
+    in property <int> data-rows;
+    in property <bool> data-numbers;   // some text is the plain number
+    in-out property <int> data-row;
+    in property <string> data-row-text;
+    // cutting plan
+    callback show-cut-plan();
+    callback cut-step(int);
+    callback save-cut-slip();
+    in property <bool> cut-ready;
+    in property <string> cut-summary;
+    in property <string> cut-note;
+    callback help-changed(bool);
     callback num-field-align(int, int);
     callback num-field-remove(int);
     in-out property <bool> wizard-at-start: true;
@@ -782,6 +822,59 @@ export component AppWindow inherits Window {
     callback save-calibration();
     callback show-best-sheet();
     callback wizard-finish(int, bool, int);
+    in property <[FixItem]> fixes;
+    in-out property <string> fix-query;
+    callback fix-search(string);
+    // the search on the start screen: open the section, scroll to it and mark it
+    public function show-section(tab: int, section: int, mode: int) {
+        if mode >= 0 && root.form.mode != mode {
+            root.form.mode = mode;
+            root.changed();
+        }
+        root.tab = tab;
+        if section == 1 { root.sec1 = true; }
+        else if section == 2 { root.sec2 = true; }
+        else if section == 3 { root.sec3 = true; }
+        else if section == 4 { root.sec4 = true; }
+        else if section == 5 { root.sec5 = true; }
+        else if section == 6 { root.sec6 = true; }
+        else if section == 7 { root.sec7 = true; }
+        else if section == 8 { root.sec8 = true; }
+        else if section == 9 { root.sec9 = true; }
+        else if section == 10 { root.sec10 = true; }
+        else if section == 11 { root.sec11 = true; }
+        else if section == 12 { root.sec12 = true; }
+        else if section == 13 { root.sec13 = true; }
+        else if section == 14 { root.sec14 = true; }
+        else if section == 15 { root.sec15 = true; }
+        else if section == 16 { root.sec16 = true; }
+        else if section == 17 { root.sec17 = true; }
+        Spot.section = section;
+        root.spot-asked = 0;
+        spot-timer.running = false;
+        spot-timer.running = true;
+        spot-off.running = false;
+        spot-off.running = true;
+    }
+    // the sections of a new tab are created and get their places a moment later: ask again
+    property <int> spot-asked;
+    spot-timer := Timer {
+        interval: 80ms;
+        running: false;
+        triggered => {
+            Spot.tick += 1;
+            root.spot-asked += 1;
+            if root.spot-asked >= 4 { self.running = false; }
+        }
+    }
+    spot-off := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            self.running = false;
+            Spot.section = 0;
+        }
+    }
     public function open-wizard() {
         WizardDlg.step = 0;
         WizardDlg.open = true;
@@ -1922,7 +2015,18 @@ export component AppWindow inherits Window {
                                 vertical-alignment: center;
                                 overflow: clip;
                             }
-                            Rectangle {
+                            if g.qr.width > 0: Image {
+                                // the image has 4 modules around the code
+                                property <length> edge: g.w * 4 / (g.qr.width - 8);
+                                x: -self.edge;
+                                y: -self.edge;
+                                width: g.w + 2 * self.edge;
+                                height: self.width;
+                                source: g.qr;
+                                image-fit: fill;
+                                image-rendering: pixelated;
+                            }
+                            if !g.old: Rectangle {
                                 border-width: 1px;
                                 border-color: Theme.accent;
                             }
@@ -2127,46 +2231,23 @@ export component AppWindow inherits Window {
                                 width: parent.width - 80px;
                             }
                         }
-                        // no file yet: the two ways to start
-                        if root.file-lines.length == 0: Rectangle {
-                            background: Theme.preview-bg;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 14px;
-                                HorizontalLayout {
-                                    alignment: center;
-                                    Text {
-                                        text: T.t("drop_here");
-                                        color: Theme.text-dim;
-                                    }
-                                }
-                                HorizontalLayout {
-                                    alignment: center;
-                                    Button {
-                                        text: T.t("open_pdf");
-                                        icon: @image-url("icons/folder-open.svg");
-                                        primary: true;
-                                        clicked => { root.open-file(); }
-                                    }
-                                }
-                                HorizontalLayout {
-                                    alignment: center;
-                                    padding-top: 10px;
-                                    Text {
-                                        text: T.t("empty_or");
-                                        color: Theme.text-faint;
-                                        font-size: 11px;
-                                    }
-                                }
-                                HorizontalLayout {
-                                    alignment: center;
-                                    Button {
-                                        text: T.t("wiz_action");
-                                        icon: @image-url("icons/wand-sparkles.svg");
-                                        clicked => { root.open-wizard(); }
-                                    }
-                                }
+                        // no file yet
+                        if root.file-lines.length == 0: StartScreen {
+                            width: 100%;
+                            height: 100%;
+                            recent: root.recent;
+                            fixes: root.fixes;
+                            query <=> root.fix-query;
+                            open-file => { root.open-file(); }
+                            open-recent(i) => { root.open-recent(i); }
+                            examples => { root.examples(); }
+                            job(i) => {
+                                WizardDlg.job = i;
+                                WizardDlg.step = 1;
+                                WizardDlg.open = true;
                             }
+                            search(t) => { root.fix-search(t); }
+                            fix(f) => { root.show-section(f.tab, f.section, f.mode); }
                         }
                         // RGB → CMYK on export: the pages before and after
                         if root.form.out-cmyk && root.st.has-rgb && !root.sep-mode && root.can-save: Rectangle {
@@ -2397,11 +2478,13 @@ export component AppWindow inherits Window {
                         y: preset.height + 1px;
                         width: parent.width;
                         height: parent.height - preset.height - 1px;
+                        follows-spot: true;
                         if root.tab == 0: VerticalLayout {
                     Section {
                         title: T.t("mode");
                         summary: root.st.s-mode;
                         open: root.sec1;
+                        spot: 1;
                         toggled(o) => { root.sec1 = o; root.section-toggled(1, o); }
                         // two groups: pieces on a sheet, binding and big formats (values = mode index)
                         Text {
@@ -2412,10 +2495,10 @@ export component AppWindow inherits Window {
                         }
                         Segmented {
                             items: [
-                                { icon: @image-url("icons/grid-3x3.svg"), label: T.t("mode_short_repeat"), tip: T.t("mode_repeat"), value: 0 },
-                                { icon: @image-url("icons/rows-3.svg"), label: T.t("mode_short_sequential"), tip: T.t("mode_sequential"), value: 1 },
-                                { icon: @image-url("icons/scissors.svg"), label: T.t("mode_short_cutstack"), tip: T.t("mode_cutstack"), value: 2 },
-                                { icon: @image-url("icons/users.svg"), label: T.t("mode_short_gang"), tip: T.t("mode_gang"), value: 6 },
+                                { icon: @image-url("icons/grid-3x3.svg"), label: T.t("mode_short_repeat"), tip: T.t("mode_repeat"), value: 0, pic: @image-url("icons/start/cards.svg") },
+                                { icon: @image-url("icons/rows-3.svg"), label: T.t("mode_short_sequential"), tip: T.t("mode_sequential"), value: 1, pic: @image-url("icons/modes/sequential.svg") },
+                                { icon: @image-url("icons/scissors.svg"), label: T.t("mode_short_cutstack"), tip: T.t("mode_cutstack"), value: 2, pic: @image-url("icons/start/tickets.svg") },
+                                { icon: @image-url("icons/users.svg"), label: T.t("mode_short_gang"), tip: T.t("mode_gang"), value: 6, pic: @image-url("icons/modes/gang.svg") },
                             ];
                             current <=> root.form.mode;
                             selected => { root.changed(); }
@@ -2429,9 +2512,9 @@ export component AppWindow inherits Window {
                         Segmented {
                             columns: 3;
                             items: [
-                                { icon: @image-url("icons/book-open.svg"), label: T.t("mode_short_booklet"), tip: T.t("mode_booklet"), value: 3 },
-                                { icon: @image-url("icons/book-copy.svg"), label: T.t("mode_short_signatures"), tip: T.t("mode_signatures"), value: 4 },
-                                { icon: @image-url("icons/grid-2x2.svg"), label: T.t("mode_short_tile"), tip: T.t("mode_tile"), value: 5 },
+                                { icon: @image-url("icons/book-open.svg"), label: T.t("mode_short_booklet"), tip: T.t("mode_booklet"), value: 3, pic: @image-url("icons/start/booklet.svg") },
+                                { icon: @image-url("icons/book-copy.svg"), label: T.t("mode_short_signatures"), tip: T.t("mode_signatures"), value: 4, pic: @image-url("icons/start/book.svg") },
+                                { icon: @image-url("icons/grid-2x2.svg"), label: T.t("mode_short_tile"), tip: T.t("mode_tile"), value: 5, pic: @image-url("icons/start/poster.svg") },
                             ];
                             current <=> root.form.mode;
                             selected => { root.changed(); }
@@ -2528,6 +2611,7 @@ export component AppWindow inherits Window {
                         summary: root.st.s-gang;
                         context: true;
                         open: root.sec2;
+                        spot: 2;
                         toggled(o) => { root.sec2 = o; root.section-toggled(2, o); }
                         for j[i] in root.jobs: HorizontalLayout {
                             spacing: 6px;
@@ -2579,6 +2663,7 @@ export component AppWindow inherits Window {
                         summary: root.st.s-booklet;
                         context: true;
                         open: root.sec3;
+                        spot: 3;
                         toggled(o) => { root.sec3 = o; root.section-toggled(3, o); }
                         Row {
                             label: T.t("spine");
@@ -2601,6 +2686,7 @@ export component AppWindow inherits Window {
                         }
                         Row {
                             label: T.t("creep");
+                            help: "creep";
                             NumField {
                                 value <=> root.form.creep;
                                 maximum: 10;
@@ -2658,6 +2744,7 @@ export component AppWindow inherits Window {
                         summary: root.st.s-sig;
                         context: true;
                         open: root.sec4;
+                        spot: 4;
                         toggled(o) => { root.sec4 = o; root.section-toggled(4, o); }
                         Row {
                             label: T.t("spine");
@@ -2733,6 +2820,7 @@ export component AppWindow inherits Window {
                         summary: root.st.s-tile;
                         context: true;
                         open: root.sec5;
+                        spot: 5;
                         toggled(o) => { root.sec5 = o; root.section-toggled(5, o); }
                         Row {
                             label: T.t("tile_target");
@@ -2754,6 +2842,7 @@ export component AppWindow inherits Window {
                         }
                         Row {
                             label: T.t("tile_overlap");
+                            help: "overlap";
                             NumField {
                                 value <=> root.form.tile-overlap;
                                 maximum: 50;
@@ -2772,6 +2861,7 @@ export component AppWindow inherits Window {
                         title: T.t("sheet_group");
                         summary: root.st.s-sheet;
                         open: root.sec6;
+                        spot: 6;
                         toggled(o) => { root.sec6 = o; root.section-toggled(6, o); }
                         Row {
                             label: T.t("sheet_format");
@@ -2812,6 +2902,7 @@ export component AppWindow inherits Window {
                         }
                         Row {
                             label: T.t("margin");
+                            help: "margin";
                             NumField {
                                 value <=> root.form.margin;
                                 maximum: 100;
@@ -2829,6 +2920,7 @@ export component AppWindow inherits Window {
                         title: T.t("run_group");
                         summary: root.run-summary;
                         open: root.sec16;
+                        spot: 16;
                         toggled(o) => { root.sec16 = o; root.section-toggled(16, o); }
                         Row {
                             label: T.t("run_qty");
@@ -2917,6 +3009,7 @@ export component AppWindow inherits Window {
                         title: T.t("layout_group");
                         summary: root.st.s-grid;
                         open: root.sec7;
+                        spot: 7;
                         toggled(o) => { root.sec7 = o; root.section-toggled(7, o); }
                         CheckBox {
                             text: T.t("layout_auto");
@@ -3011,9 +3104,13 @@ export component AppWindow inherits Window {
                                 selected => { root.changed(); }
                             }
                         }
-                        Text {
-                            text: T.t("gaps");
-                            font-weight: 700;
+                        HorizontalLayout {
+                            Text {
+                                text: T.t("gaps");
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                            }
+                            if Help.on: HelpMark { topic: "gap"; }
                         }
                         HorizontalLayout {
                             spacing: 6px;
@@ -3049,6 +3146,7 @@ export component AppWindow inherits Window {
                         title: T.t("duplex_group");
                         summary: root.st.s-duplex;
                         open: root.sec8;
+                        spot: 8;
                         toggled(o) => { root.sec8 = o; root.section-toggled(8, o); }
                         CheckBox {
                             text: root.st.duplex-text;
@@ -3130,9 +3228,11 @@ export component AppWindow inherits Window {
                         title: T.t("bleed_group");
                         summary: root.st.s-bleed;
                         open: root.sec9;
+                        spot: 9;
                         toggled(o) => { root.sec9 = o; root.section-toggled(9, o); }
                         Row {
                             label: T.t("bleed");
+                            help: "bleed";
                             NumField {
                                 value <=> root.form.bleed;
                                 maximum: 20;
@@ -3161,6 +3261,7 @@ export component AppWindow inherits Window {
                         title: T.t("marks_group");
                         summary: root.st.s-marks;
                         open: root.sec10;
+                        spot: 10;
                         toggled(o) => { root.sec10 = o; root.section-toggled(10, o); }
                         CheckBox {
                             text: T.t("crop");
@@ -3169,6 +3270,7 @@ export component AppWindow inherits Window {
                         }
                         Row {
                             label: T.t("mark_offset");
+                            help: "marks";
                             NumField {
                                 value <=> root.form.mark-off;
                                 maximum: 20;
@@ -3219,6 +3321,7 @@ export component AppWindow inherits Window {
                         title: T.t("num_group");
                         summary: root.form.numbering ? root.st.num-example : "";
                         open: root.sec14;
+                        spot: 14;
                         toggled(o) => { root.sec14 = o; root.section-toggled(14, o); }
                         CheckBox {
                             text: T.t("num_on");
@@ -3236,7 +3339,84 @@ export component AppWindow inherits Window {
                         }
                         if root.form.numbering: VerticalLayout {
                             spacing: 6px;
-                            Row {
+                            Hint { text: T.t("data_ask"); }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                for c[k] in [
+                                    { name: T.t("data_src_count"), sub: T.t("data_src_count_s") },
+                                    { name: T.t("data_src_table"), sub: T.t("data_src_table_s") },
+                                ]: Rectangle {
+                                    horizontal-stretch: 1;
+                                    preferred-width: 0px;
+                                    min-width: 0px;
+                                    border-radius: Theme.radius;
+                                    border-width: 1px;
+                                    border-color: k == root.form.num-source ? Theme.accent.with-alpha(0.7) : Theme.border;
+                                    background: k == root.form.num-source ? Theme.selected : cta.has-hover ? Theme.control-hover : Theme.control;
+                                    VerticalLayout {
+                                        padding: 9px;
+                                        spacing: 2px;
+                                        alignment: start;
+                                        Text { text: c.name; font-weight: 600; color: k == root.form.num-source ? Theme.selected-text : Theme.text; wrap: word-wrap; }
+                                        Text { text: c.sub; font-size: 11px; color: Theme.text-dim; wrap: word-wrap; }
+                                    }
+                                    cta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.num-source-chosen(k == 1); }
+                                    }
+                                }
+                            }
+                            if root.form.num-source == 1: VerticalLayout {
+                                spacing: 6px;
+                                Row {
+                                    label: T.t("data_file");
+                                    Text {
+                                        text: root.data-file;
+                                        color: root.data-rows > 0 ? Theme.text : Theme.text-faint;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        overflow: elide;
+                                    }
+                                    Button {
+                                        text: T.t("data_choose");
+                                        clicked => { root.pick-table(); }
+                                    }
+                                }
+                                Hint { text: root.data-rows > 0 ? root.st.num-example : T.t("data_hint"); }
+                                if root.data-rows > 0: HorizontalLayout {
+                                    spacing: 4px;
+                                    IconButton {
+                                        icon: @image-url("icons/chevron-left.svg");
+                                        tip: T.t("data_prev");
+                                        enabled: root.data-row > 0;
+                                        clicked => { root.data-row-go(root.data-row - 1); }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text {
+                                            text: T.f("data_row_n", "a=" + (root.data-row + 1) + "|b=" + root.data-rows);
+                                            color: Theme.text-faint;
+                                            font-size: 11px;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: root.data-row-text;
+                                            color: Theme.text;
+                                            horizontal-alignment: center;
+                                            min-width: 0px;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    IconButton {
+                                        icon: @image-url("icons/chevron-right.svg");
+                                        tip: T.t("data_next");
+                                        enabled: root.data-row + 1 < root.data-rows;
+                                        clicked => { root.data-row-go(root.data-row + 1); }
+                                    }
+                                }
+                            }
+                            if root.form.num-source == 0: Row {
                                 label: T.t("num_count");
                                 IntField {
                                     value <=> root.form.num-count;
@@ -3245,283 +3425,418 @@ export component AppWindow inherits Window {
                                     edited => { root.changed(); }
                                 }
                             }
-                            Row {
-                                label: T.t("num_start");
-                                IntField {
-                                    value <=> root.form.num-start;
-                                    minimum: 0;
-                                    maximum: 99999999;
-                                    edited => { root.changed(); }
-                                }
-                            }
-                            Row {
-                                label: T.t("num_format");
-                                LineEdit {
-                                    text <=> root.form.num-format;
-                                    edited => { root.changed(); }
-                                }
-                            }
-                            Hint { text: root.st.num-example; }
-                            // every number: its place, size, turn and color
+                            Text { text: T.t("data_items"); font-weight: 700; }
+                            // what stands on a piece: numbers, texts and QR codes, one of them open
                             for f[i] in root.num-fields: Rectangle {
                                 border-radius: 8px;
                                 border-width: 1px;
-                                border-color: root.num-place-index == i || root.num-sel-field == i ? Theme.accent : Theme.border;
-                                background: root.num-place-index == i || root.num-sel-field == i ? Theme.accent.with-alpha(0.08) : transparent;
+                                border-color: root.num-open == i || root.num-place-index == i ? Theme.accent : Theme.border;
+                                clip: true;
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 6px;
-                                    HorizontalLayout {
+                                    Rectangle {
+                                        height: 34px;
+                                        background: hta.has-hover ? Theme.control-hover : transparent;
+                                        hta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.num-open = root.num-open == i ? -1 : i;
+                                                if root.num-open == i { root.num-item-opened(i); }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 4px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    height: 18px;
+                                                    border-radius: 4px;
+                                                    background: Theme.selected;
+                                                    HorizontalLayout {
+                                                        padding-left: 6px;
+                                                        padding-right: 6px;
+                                                        Text {
+                                                            text: [T.t("data_number_item"), T.t("data_text"), T.t("data_qr")][f.kind];
+                                                            font-size: 11px;
+                                                            color: Theme.selected-text;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Text {
+                                                text: f.value == "" ? "–" : f.value;
+                                                color: Theme.text;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                    if root.num-open == i: VerticalLayout {
+                                        padding: 8px;
+                                        padding-top: 2px;
                                         spacing: 6px;
-                                        Text {
-                                            text: T.f("num_field", "n=" + (i + 1));
-                                            font-weight: 600;
-                                            color: Theme.text;
-                                            vertical-alignment: center;
-                                            horizontal-stretch: 1;
+                                        if f.kind == 0: Row {
+                                            label: T.t("num_start");
+                                            label-width: 80px;
+                                            IntField {
+                                                value <=> root.form.num-start;
+                                                minimum: 0;
+                                                maximum: 99999999;
+                                                edited => { root.changed(); }
+                                            }
                                         }
-                                        Button {
-                                            text: root.num-place-index == i ? T.t("num_placing") : T.t("num_place");
-                                            primary: root.num-place-index == i;
-                                            clicked => { root.num-place-index = root.num-place-index == i ? -1 : i; }
+                                        if f.kind == 0: Row {
+                                            label: T.t("num_format");
+                                            label-width: 80px;
+                                            LineEdit {
+                                                text <=> root.form.num-format;
+                                                edited => { root.changed(); }
+                                            }
                                         }
-                                        if root.num-fields.length > 1: IconButton {
-                                            icon: @image-url("icons/trash-2.svg");
-                                            tip: T.t("pe_del");
-                                            clicked => { root.num-field-remove(i); }
+                                        if f.kind == 0: Hint { text: T.t("num_format_hint"); }
+                                        // a QR code: what a phone does with it
+                                        if f.kind == 2: Row {
+                                            label: T.t("data_opens");
+                                            label-width: 80px;
+                                            SegText {
+                                                items: [T.t("data_opens_page"), T.t("data_opens_text")];
+                                                current: f.link ? 0 : 1;
+                                                selected(k) => { root.num-field-edit(i, "link", k == 0 ? 1 : 0); }
+                                            }
+                                            Rectangle { }
                                         }
-                                    }
-                                    HorizontalLayout {
+                                        if f.kind == 2 && f.link: Row {
+                                            label: T.t("data_address");
+                                            label-width: 80px;
+                                            LineEdit {
+                                                text: f.base;
+                                                placeholder-text: "https://";
+                                                accepted(t) => { root.num-field-text(i, 0, t); }
+                                                changed has-focus => { if !self.has-focus && self.text != f.base { root.num-field-text(i, 0, self.text); } }
+                                            }
+                                        }
+                                        if f.kind > 0: Row {
+                                            label: T.t(f.kind == 1 ? "data_what" : f.link ? "data_end" : "data_in_code");
+                                            label-width: 80px;
+                                            ComboBox {
+                                                model: f.link ? root.data-ends : root.data-columns;
+                                                current-index: f.column;
+                                                selected => { root.num-field-pick(i, self.current-index); }
+                                            }
+                                        }
+                                        if f.kind > 0 && f.column == root.data-columns.length - 1: Row {
+                                            label: T.t("data_text");
+                                            label-width: 80px;
+                                            LineEdit {
+                                                text: f.text;
+                                                accepted(t) => { root.num-field-text(i, 1, t); }
+                                                changed has-focus => { if !self.has-focus && self.text != f.text { root.num-field-text(i, 1, self.text); } }
+                                            }
+                                        }
+                                        if f.kind > 0 && f.column == root.data-columns.length - 1: Hint { text: T.t(root.form.num-source == 1 ? "data_own_hint_table" : "data_own_hint"); }
+                                        if f.kind > 0 && f.column < root.data-columns.length - 1 && (!f.link || f.before != "" || f.after != ""): Row {
+                                            label: T.t("data_before");
+                                            label-width: 80px;
+                                            LineEdit {
+                                                text: f.before;
+                                                accepted(t) => { root.num-field-text(i, 2, t); }
+                                                changed has-focus => { if !self.has-focus && self.text != f.before { root.num-field-text(i, 2, self.text); } }
+                                            }
+                                        }
+                                        if f.kind > 0 && f.column < root.data-columns.length - 1 && (!f.link || f.before != "" || f.after != ""): Row {
+                                            label: T.t("data_after");
+                                            label-width: 80px;
+                                            LineEdit {
+                                                text: f.after;
+                                                accepted(t) => { root.num-field-text(i, 3, t); }
+                                                changed has-focus => { if !self.has-focus && self.text != f.after { root.num-field-text(i, 3, self.text); } }
+                                            }
+                                        }
+                                        if f.kind > 0 && f.column < root.data-columns.length - 1 && (!f.link || f.before != "" || f.after != ""): Hint { text: T.t("data_around_hint"); }
+                                        if f.kind == 2: Rectangle {
+                                            border-radius: Theme.radius;
+                                            background: Theme.selected;
+                                            VerticalLayout {
+                                                padding: 8px;
+                                                spacing: 2px;
+                                                Text {
+                                                    text: T.t(f.value == "" ? "data_scan_none" : f.link ? "data_scan_page" : "data_scan_text");
+                                                    font-size: 11px;
+                                                    color: Theme.selected-text;
+                                                    wrap: word-wrap;
+                                                }
+                                                if f.value != "": Text { text: f.value; color: Theme.text; wrap: char-wrap; min-width: 0px; }
+                                            }
+                                        }
+                                        if f.kind == 2: Hint { text: T.t(f.link ? "data_page_hint" : "data_text_hint"); }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Button {
+                                                text: root.num-place-index == i ? T.t("num_placing") : T.t("num_place");
+                                                primary: root.num-place-index == i;
+                                                clicked => { root.num-place-index = root.num-place-index == i ? -1 : i; }
+                                            }
+                                            Button {
+                                                text: T.t("data_look");
+                                                icon: root.num-look ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+                                                clicked => { root.num-look = !root.num-look; }
+                                            }
+                                            Rectangle { }
+                                        }
+                                        if root.num-look: VerticalLayout {
                                         spacing: 6px;
-                                        NumField {
-                                            value: f.x;
-                                            maximum: 1000;
-                                            step: 0.5;
-                                            edited(v) => { root.num-field-edit(i, "x", v); }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            NumField {
+                                                value: f.x;
+                                                maximum: 1000;
+                                                step: 0.5;
+                                                edited(v) => { root.num-field-edit(i, "x", v); }
+                                            }
+                                            NumField {
+                                                value: f.y;
+                                                maximum: 1000;
+                                                step: 0.5;
+                                                edited(v) => { root.num-field-edit(i, "y", v); }
+                                            }
                                         }
-                                        NumField {
-                                            value: f.y;
-                                            maximum: 1000;
-                                            step: 0.5;
-                                            edited(v) => { root.num-field-edit(i, "y", v); }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            if f.qr: NumField {
+                                                value: f.side;
+                                                minimum: 3;
+                                                maximum: 200;
+                                                step: 1;
+                                                edited(v) => { root.num-field-edit(i, "side", v); }
+                                            }
+                                            if !f.qr: NumField {
+                                                value: f.size;
+                                                minimum: 4;
+                                                maximum: 72;
+                                                step: 0.5;
+                                                suffix: " pt";
+                                                edited(v) => { root.num-field-edit(i, "size", v); }
+                                            }
+                                            // any angle (counter-clockwise, like drawing programs); on the
+                                            // sheet: drag just past a corner of the frame, Shift = 15° steps
+                                            NumField {
+                                                value: f.rot;
+                                                minimum: -180;
+                                                maximum: 180;
+                                                step: 15;
+                                                suffix: "°";
+                                                edited(v) => { root.num-field-edit(i, "rot", v); }
+                                            }
+                                            IconButton {
+                                                icon: @image-url("icons/rotate-ccw.svg");
+                                                tip: T.t("num_rot_ccw");
+                                                clicked => { root.num-field-edit(i, "rot90", 90); }
+                                            }
+                                            IconButton {
+                                                icon: @image-url("icons/rotate-cw.svg");
+                                                tip: T.t("num_rot_cw");
+                                                clicked => { root.num-field-edit(i, "rot90", -90); }
+                                            }
                                         }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        NumField {
-                                            value: f.size;
-                                            minimum: 4;
-                                            maximum: 72;
-                                            step: 0.5;
-                                            suffix: " pt";
-                                            edited(v) => { root.num-field-edit(i, "size", v); }
+                                        // align to the piece, like Align in a drawing program
+                                        Row {
+                                            label: T.t("num_al_piece");
+                                            label-width: 80px;
+                                            spacing: 2px;
+                                            for a[ai] in [
+                                                { icon: @image-url("icons/align-start-vertical.svg"), tip: T.t("num_al_l") },
+                                                { icon: @image-url("icons/align-center-vertical.svg"), tip: T.t("num_al_c") },
+                                                { icon: @image-url("icons/align-end-vertical.svg"), tip: T.t("num_al_r") },
+                                                { icon: @image-url("icons/align-start-horizontal.svg"), tip: T.t("num_al_t") },
+                                                { icon: @image-url("icons/align-center-horizontal.svg"), tip: T.t("num_al_m") },
+                                                { icon: @image-url("icons/align-end-horizontal.svg"), tip: T.t("num_al_b") },
+                                            ]: IconButton {
+                                                icon: a.icon;
+                                                tip: a.tip;
+                                                clicked => { root.num-field-align(i, ai); }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
-                                        // any angle (counter-clockwise, like drawing programs); on the
-                                        // sheet: drag just past a corner of the frame, Shift = 15° steps
-                                        NumField {
-                                            value: f.rot;
-                                            minimum: -180;
-                                            maximum: 180;
-                                            step: 15;
-                                            suffix: "°";
-                                            edited(v) => { root.num-field-edit(i, "rot", v); }
-                                        }
-                                        IconButton {
-                                            icon: @image-url("icons/rotate-ccw.svg");
-                                            tip: T.t("num_rot_ccw");
-                                            clicked => { root.num-field-edit(i, "rot90", 90); }
-                                        }
-                                        IconButton {
-                                            icon: @image-url("icons/rotate-cw.svg");
-                                            tip: T.t("num_rot_cw");
-                                            clicked => { root.num-field-edit(i, "rot90", -90); }
-                                        }
-                                    }
-                                    // align to the piece, like Align in a drawing program
-                                    Row {
-                                        label: T.t("num_al_piece");
-                                        label-width: 80px;
-                                        spacing: 2px;
-                                        for a[ai] in [
-                                            { icon: @image-url("icons/align-start-vertical.svg"), tip: T.t("num_al_l") },
-                                            { icon: @image-url("icons/align-center-vertical.svg"), tip: T.t("num_al_c") },
-                                            { icon: @image-url("icons/align-end-vertical.svg"), tip: T.t("num_al_r") },
-                                            { icon: @image-url("icons/align-start-horizontal.svg"), tip: T.t("num_al_t") },
-                                            { icon: @image-url("icons/align-center-horizontal.svg"), tip: T.t("num_al_m") },
-                                            { icon: @image-url("icons/align-end-horizontal.svg"), tip: T.t("num_al_b") },
-                                        ]: IconButton {
-                                            icon: a.icon;
-                                            tip: a.tip;
-                                            clicked => { root.num-field-align(i, ai); }
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
-                                    }
-                                    ComboBox {
-                                        model: [T.t("num_black"), T.t("num_white"), T.t("num_cmyk"), T.t("num_spot")];
-                                        current-index: f.color;
-                                        selected => { root.num-field-edit(i, "color", self.current-index); }
-                                    }
-                                    if f.color == 2: HorizontalLayout {
-                                        spacing: 4px;
-                                        for ch[k] in [f.c, f.m, f.yy, f.k]: NumField {
-                                            value: ch;
-                                            maximum: 100;
-                                            step: 5;
-                                            decimals: 0;
-                                            suffix: "";
-                                            edited(v) => { root.num-field-edit(i, ["c", "m", "yy", "k"][k], v); }
-                                        }
-                                    }
-                                    // the frame: size (handles in the preview), text in it, fill, outline
-                                    Rectangle { height: 1px; background: Theme.border; }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        Text {
-                                            text: T.t("num_frame");
-                                            font-weight: 600;
-                                            color: Theme.text;
-                                            vertical-alignment: center;
-                                            horizontal-stretch: 1;
-                                        }
-                                        if f.fixed: Button {
-                                            text: T.t("num_frame_fit");
-                                            clicked => { root.num-field-edit(i, "fit", 0); }
-                                        }
-                                    }
-                                    Row {
-                                        label: T.t("num_frame_size");
-                                        label-width: 80px;
-                                        NumField {
-                                            value: f.bw;
-                                            minimum: 2;
-                                            maximum: 1000;
-                                            step: 0.5;
-                                            edited(v) => { root.num-field-edit(i, "bw", v); }
-                                        }
-                                        NumField {
-                                            value: f.bh;
-                                            minimum: 2;
-                                            maximum: 1000;
-                                            step: 0.5;
-                                            edited(v) => { root.num-field-edit(i, "bh", v); }
-                                        }
-                                    }
-                                    if !f.fixed: Hint { text: T.t("num_frame_auto"); }
-                                    // where the text sits in the frame: switches (the frame stays)
-                                    Row {
-                                        label: T.t("num_frame_text");
-                                        label-width: 80px;
-                                        spacing: 2px;
-                                        for a[ai] in [
-                                            { icon: @image-url("icons/frame-text-left.svg"), tip: T.t("num_ha_l") },
-                                            { icon: @image-url("icons/frame-text-center.svg"), tip: T.t("num_ha_c") },
-                                            { icon: @image-url("icons/frame-text-right.svg"), tip: T.t("num_ha_r") },
-                                        ]: IconButton {
-                                            icon: a.icon;
-                                            tip: a.tip;
-                                            checked: f.halign == ai;
-                                            clicked => { root.num-field-edit(i, "ha", ai); }
-                                        }
-                                        Rectangle { width: 8px; }
-                                        for a[ai] in [
-                                            { icon: @image-url("icons/frame-text-top.svg"), tip: T.t("num_va_t") },
-                                            { icon: @image-url("icons/frame-text-middle.svg"), tip: T.t("num_va_m") },
-                                            { icon: @image-url("icons/frame-text-bottom.svg"), tip: T.t("num_va_b") },
-                                        ]: IconButton {
-                                            icon: a.icon;
-                                            tip: a.tip;
-                                            checked: f.valign == ai;
-                                            clicked => { root.num-field-edit(i, "va", ai); }
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
-                                    }
-                                    Row {
-                                        label: T.t("num_frame_fill");
-                                        label-width: 80px;
                                         ComboBox {
-                                            model: [T.t("num_fill_none"), T.t("num_frame_white"), T.t("num_frame_black"), T.t("num_cmyk"), T.t("num_spot")];
-                                            current-index: f.fill;
-                                            selected => { root.num-field-edit(i, "fill", self.current-index); }
+                                            model: [T.t("num_black"), T.t("num_white"), T.t("num_cmyk"), T.t("num_spot")];
+                                            current-index: f.color;
+                                            selected => { root.num-field-edit(i, "color", self.current-index); }
                                         }
-                                    }
-                                    if f.fill == 3: HorizontalLayout {
-                                        spacing: 4px;
-                                        for ch[k] in [f.fc, f.fm, f.fy, f.fk]: NumField {
-                                            value: ch;
-                                            maximum: 100;
-                                            step: 5;
-                                            decimals: 0;
-                                            suffix: "";
-                                            edited(v) => { root.num-field-edit(i, ["fc", "fm", "fy", "fk"][k], v); }
+                                        if f.color == 2: HorizontalLayout {
+                                            spacing: 4px;
+                                            for ch[k] in [f.c, f.m, f.yy, f.k]: NumField {
+                                                value: ch;
+                                                maximum: 100;
+                                                step: 5;
+                                                decimals: 0;
+                                                suffix: "";
+                                                edited(v) => { root.num-field-edit(i, ["c", "m", "yy", "k"][k], v); }
+                                            }
                                         }
-                                    }
-                                    Row {
-                                        label: T.t("num_frame_stroke");
-                                        label-width: 80px;
-                                        ComboBox {
-                                            model: [T.t("num_stroke_none"), T.t("num_frame_white"), T.t("num_frame_black"), T.t("num_cmyk"), T.t("num_spot")];
-                                            current-index: f.stroke;
-                                            selected => { root.num-field-edit(i, "stroke", self.current-index); }
+                                        if f.qr: Hint { text: T.t("data_qr_hint"); }
+                                        // the frame: size (handles in the preview), text in it, fill, outline
+                                        if !f.qr: VerticalLayout {
+                                        spacing: 6px;
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Text {
+                                                text: T.t("num_frame");
+                                                font-weight: 600;
+                                                color: Theme.text;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                            if f.fixed: Button {
+                                                text: T.t("num_frame_fit");
+                                                clicked => { root.num-field-edit(i, "fit", 0); }
+                                            }
                                         }
-                                        if f.stroke > 0: NumField {
-                                            value: f.sw;
-                                            minimum: 0.1;
-                                            maximum: 20;
-                                            step: 0.25;
-                                            decimals: 2;
-                                            suffix: " pt";
-                                            edited(v) => { root.num-field-edit(i, "sw", v); }
+                                        Row {
+                                            label: T.t("num_frame_size");
+                                            label-width: 80px;
+                                            NumField {
+                                                value: f.bw;
+                                                minimum: 2;
+                                                maximum: 1000;
+                                                step: 0.5;
+                                                edited(v) => { root.num-field-edit(i, "bw", v); }
+                                            }
+                                            NumField {
+                                                value: f.bh;
+                                                minimum: 2;
+                                                maximum: 1000;
+                                                step: 0.5;
+                                                edited(v) => { root.num-field-edit(i, "bh", v); }
+                                            }
                                         }
-                                    }
-                                    if f.stroke == 3: HorizontalLayout {
-                                        spacing: 4px;
-                                        for ch[k] in [f.sc, f.sm, f.sy, f.sk]: NumField {
-                                            value: ch;
-                                            maximum: 100;
-                                            step: 5;
-                                            decimals: 0;
-                                            suffix: "";
-                                            edited(v) => { root.num-field-edit(i, ["sc", "sm", "sy", "sk"][k], v); }
+                                        if !f.fixed: Hint { text: T.t("num_frame_auto"); }
+                                        // where the text sits in the frame: switches (the frame stays)
+                                        Row {
+                                            label: T.t("num_frame_text");
+                                            label-width: 80px;
+                                            spacing: 2px;
+                                            for a[ai] in [
+                                                { icon: @image-url("icons/frame-text-left.svg"), tip: T.t("num_ha_l") },
+                                                { icon: @image-url("icons/frame-text-center.svg"), tip: T.t("num_ha_c") },
+                                                { icon: @image-url("icons/frame-text-right.svg"), tip: T.t("num_ha_r") },
+                                            ]: IconButton {
+                                                icon: a.icon;
+                                                tip: a.tip;
+                                                checked: f.halign == ai;
+                                                clicked => { root.num-field-edit(i, "ha", ai); }
+                                            }
+                                            Rectangle { width: 8px; }
+                                            for a[ai] in [
+                                                { icon: @image-url("icons/frame-text-top.svg"), tip: T.t("num_va_t") },
+                                                { icon: @image-url("icons/frame-text-middle.svg"), tip: T.t("num_va_m") },
+                                                { icon: @image-url("icons/frame-text-bottom.svg"), tip: T.t("num_va_b") },
+                                            ]: IconButton {
+                                                icon: a.icon;
+                                                tip: a.tip;
+                                                checked: f.valign == ai;
+                                                clicked => { root.num-field-edit(i, "va", ai); }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
-                                    }
-                                    Row {
-                                        label: T.t("num_frame_pad");
-                                        label-width: 80px;
-                                        NumField {
-                                            value: f.pad;
-                                            maximum: 50;
-                                            step: 0.5;
-                                            edited(v) => { root.num-field-edit(i, "pad", v); }
+                                        Row {
+                                            label: T.t("num_frame_fill");
+                                            label-width: 80px;
+                                            ComboBox {
+                                                model: [T.t("num_fill_none"), T.t("num_frame_white"), T.t("num_frame_black"), T.t("num_cmyk"), T.t("num_spot")];
+                                                current-index: f.fill;
+                                                selected => { root.num-field-edit(i, "fill", self.current-index); }
+                                            }
                                         }
-                                    }
-                                    Row {
-                                        label: T.t("num_frame_radius");
-                                        label-width: 80px;
-                                        NumField {
-                                            value: f.radius;
-                                            maximum: 50;
-                                            step: 0.5;
-                                            edited(v) => { root.num-field-edit(i, "radius", v); }
+                                        if f.fill == 3: HorizontalLayout {
+                                            spacing: 4px;
+                                            for ch[k] in [f.fc, f.fm, f.fy, f.fk]: NumField {
+                                                value: ch;
+                                                maximum: 100;
+                                                step: 5;
+                                                decimals: 0;
+                                                suffix: "";
+                                                edited(v) => { root.num-field-edit(i, ["fc", "fm", "fy", "fk"][k], v); }
+                                            }
+                                        }
+                                        Row {
+                                            label: T.t("num_frame_stroke");
+                                            label-width: 80px;
+                                            ComboBox {
+                                                model: [T.t("num_stroke_none"), T.t("num_frame_white"), T.t("num_frame_black"), T.t("num_cmyk"), T.t("num_spot")];
+                                                current-index: f.stroke;
+                                                selected => { root.num-field-edit(i, "stroke", self.current-index); }
+                                            }
+                                            if f.stroke > 0: NumField {
+                                                value: f.sw;
+                                                minimum: 0.1;
+                                                maximum: 20;
+                                                step: 0.25;
+                                                decimals: 2;
+                                                suffix: " pt";
+                                                edited(v) => { root.num-field-edit(i, "sw", v); }
+                                            }
+                                        }
+                                        if f.stroke == 3: HorizontalLayout {
+                                            spacing: 4px;
+                                            for ch[k] in [f.sc, f.sm, f.sy, f.sk]: NumField {
+                                                value: ch;
+                                                maximum: 100;
+                                                step: 5;
+                                                decimals: 0;
+                                                suffix: "";
+                                                edited(v) => { root.num-field-edit(i, ["sc", "sm", "sy", "sk"][k], v); }
+                                            }
+                                        }
+                                        Row {
+                                            label: T.t("num_frame_pad");
+                                            label-width: 80px;
+                                            NumField {
+                                                value: f.pad;
+                                                maximum: 50;
+                                                step: 0.5;
+                                                edited(v) => { root.num-field-edit(i, "pad", v); }
+                                            }
+                                        }
+                                        Row {
+                                            label: T.t("num_frame_radius");
+                                            label-width: 80px;
+                                            NumField {
+                                                value: f.radius;
+                                                maximum: 50;
+                                                step: 0.5;
+                                                edited(v) => { root.num-field-edit(i, "radius", v); }
+                                            }
+                                        }
+                                        Hint { text: T.t("num_al_hint"); }
+                                        Hint { text: T.t("num_frame_hint"); }
+                                        }
+                                        }
+                                        if root.num-fields.length > 1: HorizontalLayout {
+                                            Button {
+                                                text: T.t("data_remove");
+                                                icon: @image-url("icons/trash-2.svg");
+                                                danger: true;
+                                                clicked => { root.num-field-remove(i); }
+                                            }
+                                            Rectangle { }
                                         }
                                     }
                                 }
                             }
                             HorizontalLayout {
-                                spacing: 8px;
-                                Button {
-                                    text: T.t("num_add");
+                                spacing: 6px;
+                                for n[k] in [T.t("data_number_item"), T.t("data_text"), T.t("data_qr")]: Button {
+                                    text: n;
                                     icon: @image-url("icons/plus.svg");
-                                    clicked => { root.num-field-add(); }
+                                    clicked => { root.num-field-add(k); }
                                 }
-                                Text {
-                                    text: T.t("num_add_hint");
-                                    color: Theme.text-faint;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
+                                Rectangle { }
                             }
-                            Hint { text: T.t("num_al_hint"); }
-                            Hint { text: T.t("num_frame_hint"); }
                             Hint { text: T.t("num_tip"); }
                         }
                     }
@@ -3529,6 +3844,7 @@ export component AppWindow inherits Window {
                         title: T.t("crease_group");
                         summary: root.st.s-crease;
                         open: root.sec11;
+                        spot: 11;
                         toggled(o) => { root.sec11 = o; root.section-toggled(11, o); }
                         Row {
                             label: T.t("crease_preset");
@@ -3593,6 +3909,7 @@ export component AppWindow inherits Window {
                         title: T.t("layers_group");
                         summary: root.st.s-layers;
                         open: root.sec12;
+                        spot: 12;
                         toggled(o) => { root.sec12 = o; root.section-toggled(12, o); }
                         for ly[i] in root.layers: Rectangle {
                             border-width: 1px;
@@ -3727,6 +4044,7 @@ export component AppWindow inherits Window {
                         title: T.t("sep_section");
                         summary: root.sep-mode ? T.t("sep_on") : T.t("sep_off");
                         open: root.sec15;
+                        spot: 15;
                         toggled(o) => { root.sec15 = o; root.section-toggled(15, o); }
                         HorizontalLayout {
                             spacing: 8px;
@@ -3825,9 +4143,27 @@ export component AppWindow inherits Window {
                         }
                     }
                     Section {
+                        title: T.t("cut_group");
+                        summary: root.cut-summary;
+                        open: root.sec17;
+                        spot: 17;
+                        toggled(o) => { root.sec17 = o; root.section-toggled(17, o); }
+                        Hint { text: root.cut-note; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: T.t("cut_open");
+                                icon: @image-url("icons/scissors.svg");
+                                enabled: root.cut-ready;
+                                clicked => { root.show-cut-plan(); }
+                            }
+                        }
+                    }
+                    Section {
                         title: T.t("export_group");
                         summary: root.st.s-export;
                         open: root.sec13;
+                        spot: 13;
                         toggled(o) => { root.sec13 = o; root.section-toggled(13, o); }
                         Row {
                             label: T.t("std_label");
@@ -4307,6 +4643,7 @@ export component AppWindow inherits Window {
             root.ask-close = on;
             root.ask-close-changed(on);
         }
+        help-changed(on) => { root.help-changed(on); }
         save-summary-changed(on) => {
             root.save-summary = on;
             root.save-summary-changed(on);
@@ -4349,6 +4686,15 @@ export component AppWindow inherits Window {
         back-to-choice => { WelcomeDlg.open = true; }
         finish(job, both, sheet) => { root.wizard-finish(job, both, sheet); }
     }
+    if CutDlg.open: CutPanel {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        step(i) => { root.cut-step(i); }
+        save => { root.save-cut-slip(); }
+    }
+    if HelpDlg.open: HelpPanel { x: 0; y: 0; width: root.width; height: root.height; }
     if SheetDlg.open: SheetPanel {
         x: 0;
         y: 0;

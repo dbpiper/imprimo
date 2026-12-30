@@ -60,6 +60,10 @@ pub struct Settings {
     pub num2_y: f64,
     /// The numbers on a piece, each with its own look (replaces num_x … num2_y when set)
     pub num_fields: Vec<NumberField>,
+    /// Where the texts on the pieces come from: "count" (1, 2, 3 …) or "table" (a CSV file,
+    /// one piece for every row)
+    pub num_source: String,
+    pub num_table: String, // path of the CSV file
     pub slug: bool,
     pub creep: f64,
     /// How the inner sheets make room for the creep: "shift" moves the page to the spine,
@@ -120,9 +124,30 @@ pub struct NumberField {
     pub stroke_cmyk: [f64; 4],
     pub stroke_w: f64,
     pub radius: f64,
+    /// text | qr (a square as tall as the text would be) | link (a QR code with an address)
+    pub kind: String,
+    /// The text, with columns of the table in braces ("Seat {Seat}") and `{000}` for the
+    /// number of the piece; an empty text of kind "text" is the plain number.
+    pub text: String,
+    pub base: String, // link: the address `text` is added to
 }
 
 impl NumberField {
+    pub fn is_qr(&self) -> bool {
+        self.kind == "qr" || self.kind == "link"
+    }
+
+    /// The plain number of the piece in the common format.
+    pub fn is_number(&self) -> bool {
+        !self.is_qr() && self.text.is_empty()
+    }
+
+    /// The width of a text of this number (pt); a QR code is a square.
+    pub fn width(&self, text: &str) -> f64 {
+        let size = self.size.max(4.0);
+        if self.is_qr() { size * 0.72 } else { crate::fonts::text_width(text, size) }
+    }
+
     /// Text → card: the number's text space (baseline at y = 0, `width` long, cap height
     /// `cap`) placed so the alignment point sits at (x, y) of a piece `piece_h` tall.
     pub fn text_matrix(&self, width: f64, piece_h: f64) -> [f64; 6] {
@@ -154,6 +179,9 @@ impl NumberField {
     pub fn frame_rect(&self, width: f64) -> [f64; 4] {
         let size = self.size.max(4.0);
         let cap = size * 0.72;
+        if self.is_qr() {
+            return [0.0, 0.0, width, cap]; // always the code itself
+        }
         let pad = self.pad.max(0.0) * 72.0 / 25.4;
         let (mut u0, mut v0, mut u1, mut v1) = (-pad, -pad, width + pad, cap + pad);
         if self.box_w > 0.0 {
@@ -175,9 +203,28 @@ impl NumberField {
         [u0, v0, u1, v1]
     }
 
+    /// A QR code resized by the handle `h` (0 | 0.5 | 1 across and up) dragged to (u, v) of its
+    /// text space (pt): it stays a square, in steps of 0.5 mm, and the opposite corner or the
+    /// middle of the opposite side stays where it is.
+    pub fn resized_qr(&self, h: (f64, f64), u: f64, v: f64) -> NumberField {
+        let a = self.size.max(4.0) * 0.72;
+        let along = |h: f64, p: f64| if h == 0.0 { a - p } else if h == 1.0 { p } else { 0.0 };
+        let side = along(h.0, u).max(along(h.1, v));
+        let side = ((side * 25.4 / 72.0 * 2.0).round() / 2.0).clamp(3.0, 200.0) * 72.0 / 25.4;
+        let mut f = self.clone();
+        f.size = side / 0.72;
+        // its lower left corner in the old text space, then the same place with the new size
+        let (cu, cv) = ((1.0 - h.0) * (a - side), (1.0 - h.1) * (a - side));
+        let (m, n) = (self.text_matrix(a, 0.0), f.text_matrix(side, 0.0));
+        let r = |v: f64| (v * 100.0).round() / 100.0;
+        f.x = r(self.x + (m[0] * cu + m[2] * cv + m[4] - n[4]) * 25.4 / 72.0);
+        f.y = r(self.y - (m[1] * cu + m[3] * cv + m[5] - n[5]) * 25.4 / 72.0);
+        f
+    }
+
     /// A frame that prints (fill or outline).
     pub fn has_frame(&self) -> bool {
-        self.fill != "none" || self.stroke != "none"
+        !self.is_qr() && (self.fill != "none" || self.stroke != "none")
     }
 
     pub fn uses_spot(&self) -> bool {
@@ -205,11 +252,41 @@ impl Default for NumberField {
             stroke_cmyk: [0.0, 100.0, 100.0, 10.0],
             stroke_w: 0.5,
             radius: 0.0,
+            kind: "text".into(),
+            text: String::new(),
+            base: String::new(),
         }
     }
 }
 
 impl Settings {
+    /// The table with the texts for the pieces, when there is one and it can be read.
+    pub fn table(&self) -> Option<std::sync::Arc<crate::data::Table>> {
+        if self.num_source != "table" || self.num_table.is_empty() {
+            return None;
+        }
+        crate::data::load(&self.num_table).ok()
+    }
+
+    /// How many numbered pieces there are: the rows of the table, or the number typed.
+    pub fn piece_count(&self) -> usize {
+        if self.num_source == "table" {
+            return self.table().map(|t| t.rows.len()).unwrap_or(1).max(1);
+        }
+        self.num_count.max(1) as usize
+    }
+
+    /// What field `f` says on piece `k` (from 0).
+    pub fn piece_text(&self, f: &NumberField, k: usize) -> String {
+        let no = self.num_start + k as i64;
+        if f.text.is_empty() && f.kind != "link" {
+            return crate::render::format_number(&self.num_format, no);
+        }
+        let text = self.table().unwrap_or_default().fill(&f.text, k, no);
+        let text = text.trim();
+        if f.kind == "link" { crate::data::link(&f.base, text) } else { text.to_string() }
+    }
+
     /// The numbers to print: the list, or the older single settings (main number + stub).
     pub fn number_fields(&self) -> Vec<NumberField> {
         if !self.num_fields.is_empty() {
@@ -266,6 +343,8 @@ impl Default for Settings {
             num2_x: 5.0,
             num2_y: 20.0,
             num_fields: vec![],
+            num_source: "count".into(),
+            num_table: String::new(),
             slug: true,
             creep: 0.0,
             spine: "left".into(),
@@ -346,6 +425,30 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qr_resize() {
+        let mm = |v: f64| v * 72.0 / 25.4;
+        let f = NumberField { x: 10.0, y: 10.0, size: mm(20.0) / 0.72, kind: "qr".into(), box_w: 40.0, box_h: 5.0, ..Default::default() };
+        // an old frame size doesn't matter: the frame is the code
+        assert_eq!(f.frame_rect(f.width("")), [0.0, 0.0, f.width(""), f.width("")]);
+        // lower right corner (its text space: y up) out by 5 mm: the upper left one stays
+        let g = f.resized_qr((1.0, 0.0), mm(25.0), mm(-2.0));
+        assert!((g.width("") - mm(25.0)).abs() < 0.01);
+        assert_eq!((g.x, g.y), (10.0, 10.0));
+        // upper left corner in by 10 mm: the lower right one stays at 30, 30
+        let g = f.resized_qr((0.0, 1.0), mm(10.0), mm(10.0));
+        assert_eq!((g.x, g.y), (20.0, 20.0));
+        // the right side: the middle of the left side stays; turned by 90° too
+        let g = f.resized_qr((1.0, 0.5), mm(30.0), 0.0);
+        assert_eq!((g.x, g.y), (10.0, 5.0));
+        let t = NumberField { rot: 90.0, ..f.clone() };
+        let g = t.resized_qr((1.0, 0.0), mm(25.0), mm(-5.0));
+        assert_eq!((g.x, g.y), (10.0, 10.0));
+        // never smaller than 3 mm
+        assert!((f.resized_qr((1.0, 0.0), -5.0, mm(30.0)).width("") - mm(3.0)).abs() < 0.01);
+    }
+
 
     #[test]
     fn text_matrix_any_angle() {

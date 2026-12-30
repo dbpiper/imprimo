@@ -28,6 +28,8 @@ use crate::preview::{Frame, Preview, PreviewSource, Reply, Request, Tags};
 use crate::store::Store;
 #[path = "job.rs"]
 mod job;
+#[path = "extras.rs"]
+pub mod extras;
 
 use crate::{AppWindow, CheckItem, FileLine, IssueItem, JobRow, LayerData, PickCell, Thumb, Tick};
 
@@ -52,7 +54,7 @@ fn ss(s: impl Into<SharedString>) -> SharedString {
     s.into()
 }
 
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+pub fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
@@ -183,6 +185,8 @@ pub struct App {
     sep_hidden: Vec<String>,
     sep_single: Option<String>,
     num_fields: Vec<imprimo_core::settings::NumberField>,
+    /// the items of the other source (numbers or table), kept while switching between them
+    num_other: Vec<imprimo_core::settings::NumberField>,
     num_sel: Option<(usize, usize)>,                 // the selected number: piece, field
     num_f0: imprimo_core::settings::NumberField,     // the number at the press (moving, resizing)
     pub dirty: bool,
@@ -284,6 +288,7 @@ impl App {
             sep_hidden: vec![],
             sep_single: None,
             num_fields: vec![Default::default()],
+            num_other: vec![],
             num_sel: None,
             num_f0: Default::default(),
             dirty: false,
@@ -442,6 +447,7 @@ impl App {
     }
 
     pub fn fill_recent(&self, ui: &AppWindow) {
+        ui.set_fixes(model(crate::start::search(&ui.get_fix_query())));
         let files: Vec<SharedString> = self.recent().iter().map(|p| ss(basename(p))).collect();
         ui.set_recent(model(files));
     }
@@ -478,6 +484,7 @@ impl App {
         ui.set_sec14(get(14));
         ui.set_sec15(get(15));
         ui.set_sec16(get(16));
+        ui.set_sec17(get(17));
     }
 
     pub fn section_toggled(&mut self, i: usize, open: bool) {
@@ -524,6 +531,8 @@ impl App {
             num_count: (f.num_count.round() as i64).max(1),
             num_start: (f.num_start.round() as i64).max(0),
             num_format: f.num_format.to_string(),
+            num_source: pick(&["count", "table"], f.num_source),
+            num_table: f.num_table.to_string(),
             num_x: f.num_x as f64,
             num_y: f.num_y as f64,
             num_size: f.num_size as f64,
@@ -631,6 +640,8 @@ impl App {
         f.num_count = s.num_count as f32;
         f.num_start = s.num_start as f32;
         f.num_format = ss(s.num_format.as_str());
+        f.num_source = idx(&["count", "table"], &s.num_source).unwrap_or(0);
+        f.num_table = ss(s.num_table.as_str());
         f.num_x = s.num_x as f32;
         f.num_y = s.num_y as f32;
         f.num_size = s.num_size as f32;
@@ -640,7 +651,7 @@ impl App {
         f.num2_x = s.num2_x as f32;
         f.num2_y = s.num2_y as f32;
         self.num_fields = s.number_fields();
-        self.show_num_fields(ui);
+        self.num_other.clear();
         f.slug = s.slug;
         f.creep = s.creep as f32;
         f.spine = idx(&["left", "right"], &s.spine).unwrap_or(0);
@@ -669,6 +680,8 @@ impl App {
         f.out_combined = s.export_combined;
         f.std = idx(&STD_KEYS, &s.pdf_standard).unwrap_or(0);
         ui.set_form(f);
+        self.show_table(ui);
+        self.show_num_fields(ui);
         let icc = if s.icc_profile != "keep" && s.icc_profile != "bundled" && !self.icc_values.contains(&s.icc_profile) {
             self.add_icc(ui, &s.icc_profile)
         } else {
@@ -760,12 +773,13 @@ impl App {
     }
 
     fn update_summaries(&self, ui: &AppWindow) {
+        self.update_cut_section(ui);
         {
             let s = self.read_settings(ui);
             let a = imprimo_core::render::format_number(&s.num_format, s.num_start);
             let b = imprimo_core::render::format_number(&s.num_format, s.num_start + s.num_count - 1);
             let mut st = ui.get_st();
-            st.num_example = ss(tf("num_example", &[("a", &a), ("b", &b)]));
+            st.num_example = ss(if s.num_source == "table" { tf("data_count", &[("n", &ui.get_data_rows())]) } else { tf("num_example", &[("a", &a), ("b", &b)]) });
             ui.set_st(st);
         }
         let f = ui.get_form();
@@ -2092,6 +2106,7 @@ impl App {
         if let Some(line) = self.numbering_line(s, "pf_numbering") {
             items.push((Level::Info, line, BTreeSet::new()));
         }
+        items.extend(self.data_checks(s).into_iter().map(|(l, m)| (l, m, BTreeSet::new())));
         if self.joined.is_some() && self.layers.iter().any(|e| e.layer.visible) {
             items.push((Level::Warn, t("join_layers"), BTreeSet::new()));
         }
@@ -2111,6 +2126,10 @@ impl App {
     fn numbering_line(&self, s: &Settings, key: &str) -> Option<String> {
         if !imprimo_core::plan::numbered(s) {
             return None;
+        }
+        if s.num_source == "table" {
+            let name = if s.num_table.is_empty() { "–".into() } else { imprimo_core::data::file_name(&s.num_table) };
+            return Some(tf("data_line", &[("name", &name), ("n", &s.piece_count()), ("f", &self.num_fields.len().max(1))]));
         }
         let a = imprimo_core::render::format_number(&s.num_format, s.num_start);
         let b = imprimo_core::render::format_number(&s.num_format, s.num_start + s.num_count - 1);
@@ -4034,6 +4053,9 @@ impl App {
 
     fn show_num_fields(&self, ui: &AppWindow) {
         const COLORS: [&str; 5] = ["none", "white", "black", "cmyk", "spot"];
+        let s = self.read_settings(ui);
+        let row = if s.num_source == "table" { ui.get_data_row().max(0) as usize } else { 0 };
+        let columns = s.table().map(|t| t.columns.clone()).unwrap_or_default();
         let rows: Vec<crate::NumFieldUi> = self
             .num_fields
             .iter()
@@ -4067,9 +4089,20 @@ impl App {
                     sw: f.stroke_w as f32,
                     pad: f.pad as f32,
                     radius: f.radius as f32,
+                    qr: f.is_qr(),
+                    side: ((to_mm(f.size.max(4.0) * 0.72) * 10.0).round() / 10.0) as f32,
+                    text: ss(f.text.trim()),
+                    before: ss(imprimo_core::data::split(&f.text, &columns).map(|p| p.0).unwrap_or("")),
+                    after: ss(imprimo_core::data::split(&f.text, &columns).map(|p| p.2).unwrap_or("")),
+                    kind: if f.is_qr() { 2 } else { !f.is_number() as i32 },
+                    link: f.kind == "link",
+                    base: ss(f.base.as_str()),
+                    value: ss(s.piece_text(f, row)),
+                    column: field_pick(f, &columns),
                 }
             })
             .collect();
+        ui.set_data_numbers(self.num_fields.iter().any(|f| f.is_number()));
         ui.set_num_fields(model(rows));
     }
 
@@ -4083,6 +4116,10 @@ impl App {
             "x" => f.x = v.max(0.0),
             "y" => f.y = v.max(0.0),
             "size" => f.size = v.clamp(4.0, 72.0),
+            // a QR code: its side in mm is the height of a text of that size
+            "side" => f.size = (mm(v.clamp(3.0, 200.0)) / 0.72).max(4.0),
+            // a QR code: an address to open, or a plain text
+            "link" => f.kind = if v > 0.0 { "link" } else { "qr" }.into(),
             "rot" => *f = turned(&f0, v, w),
             "rot90" => *f = turned(&f0, f0.rot + v, w),
             "color" => f.color = ["black", "white", "cmyk", "spot"][(v as usize).min(3)].into(),
@@ -4135,7 +4172,7 @@ impl App {
         let p = self.plan.as_ref()?;
         let it = p.sides.iter().flat_map(|sd| sd.items.iter()).find(|it| it.no.is_some())?;
         let size = f.size.max(4.0);
-        let w = imprimo_core::fonts::text_width(&imprimo_core::render::format_number(&s.num_format, s.num_start), size);
+        let w = f.width(&s.piece_text(f, 0));
         let m = f.text_matrix(w, it.h);
         let pts = [(0.0, 0.0), (w, 0.0), (0.0, size * 0.72), (w, size * 0.72)].map(|(u, v)| (m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]));
         let xs = pts.map(|q| q.0);
@@ -4175,11 +4212,22 @@ impl App {
         self.changed(ui);
     }
 
-    pub fn num_field_add(&mut self, ui: &AppWindow) {
-        let mut f = self.num_fields.last().cloned().unwrap_or_default();
-        f.y += f.size * 0.3528 + 4.0; // below the last one
+    /// A new item on the piece: 0 the number, 1 a text, 2 a QR code.
+    pub fn num_field_add(&mut self, ui: &AppWindow, kind: i32) {
+        let last = self.num_fields.last().cloned().unwrap_or_default();
+        let y = last.y + if last.is_qr() { 0.0 } else { last.size * 0.3528 } + 4.0; // below the last one
+        let look = if last.is_qr() { Default::default() } else { last.clone() };
+        let mut f = imprimo_core::settings::NumberField { x: last.x, y, text: String::new(), base: String::new(), kind: "text".into(), ..look };
+        let column = if kind > 0 { self.free_column(ui) } else { None };
+        if kind == 1 {
+            f.text = column.unwrap_or_else(|| t("data_new_text"));
+        } else if kind == 2 {
+            f = imprimo_core::settings::NumberField { x: last.x, y, size: mm(15.0) / 0.72, kind: "qr".into(), text: column.unwrap_or_else(|| "{00000}".into()), ..Default::default() };
+        }
         self.num_fields.push(f);
-        ui.set_num_place_index(self.num_fields.len() as i32 - 1);
+        let i = self.num_fields.len() as i32 - 1;
+        ui.set_num_open(i);
+        ui.set_num_place_index(i);
         self.show_num_fields(ui);
         self.changed(ui);
     }
@@ -4188,6 +4236,7 @@ impl App {
         if self.num_fields.len() > 1 && i < self.num_fields.len() {
             self.num_fields.remove(i);
         }
+        ui.set_num_open(ui.get_num_open().clamp(0, self.num_fields.len() as i32 - 1));
         ui.set_num_place_index(-1);
         self.show_num_fields(ui);
         self.changed(ui);
@@ -4245,7 +4294,7 @@ impl App {
     /// The width of the first number at the field's size (pt) – the frame and the hit area.
     fn num_sample_w(&self, ui: &AppWindow, f: &imprimo_core::settings::NumberField) -> f64 {
         let s = self.read_settings(ui);
-        imprimo_core::fonts::text_width(&imprimo_core::render::format_number(&s.num_format, s.num_start), f.size.max(4.0))
+        f.width(&s.piece_text(f, 0))
     }
 
     /// The number's text space (pt, baseline y = 0) → the view (logical px), on piece `i`.
@@ -4286,6 +4335,7 @@ impl App {
                 self.num_f0 = f;
                 self.num_sel = Some((item, field));
                 ui.set_num_sel_field(field as i32);
+                ui.set_num_open(field as i32);
                 self.show_num_sel(ui);
                 true
             }
@@ -4401,6 +4451,12 @@ impl App {
         let det = m[0] * m[3] - m[1] * m[2];
         let (dx, dy) = (x - m[4], y - m[5]);
         let (pu, pv) = ((m[3] * dx - m[2] * dy) / det - ou, (-m[1] * dx + m[0] * dy) / det - ov);
+        if f0.is_qr() {
+            let f = f0.resized_qr((su, sv), pu, pv);
+            let label = format!("{} mm", num((to_mm(f.width("")) * 10.0).round() / 10.0));
+            *self.num_fields.get_mut(d.field)? = f;
+            return Some(label);
+        }
         let r0 = f0.frame_rect(w);
         let mut r = r0;
         let min = mm(2.0);
@@ -4507,12 +4563,14 @@ impl App {
             ty: ((r[3] - cap) * scale) as f32,
             tw: (w * scale) as f32,
             th: (cap * scale) as f32,
-            text: ss(text),
+            old: false,
+            qr: if f.is_qr() { qr_image(text, f) } else { Default::default() },
+            text: ss(if f.is_qr() { "" } else { text }),
             size: (size * scale) as f32,
             color: num_rgb(&f.color, &f.cmyk),
-            fill: if f.fill == "none" { none } else { num_rgb(&f.fill, &f.fill_cmyk) },
-            stroke: if f.stroke == "none" { none } else { num_rgb(&f.stroke, &f.stroke_cmyk) },
-            stroke_w: if f.stroke == "none" { 0.0 } else { (f.stroke_w * scale).max(1.0) as f32 },
+            fill: if !f.has_frame() || f.fill == "none" { none } else { num_rgb(&f.fill, &f.fill_cmyk) },
+            stroke: if !f.has_frame() || f.stroke == "none" { none } else { num_rgb(&f.stroke, &f.stroke_cmyk) },
+            stroke_w: if !f.has_frame() || f.stroke == "none" { 0.0 } else { (f.stroke_w * scale).max(1.0) as f32 },
             radius: (mm(f.radius) * scale).min(fw.min(fh) / 2.0) as f32,
         })
     }
@@ -4529,8 +4587,16 @@ impl App {
         let mut ghosts = vec![];
         for (i, it) in sd.items.iter().enumerate() {
             let (Some(k), Some(_)) = (it.no, it.page) else { continue };
-            let text = imprimo_core::render::format_number(&st.num_format, st.num_start + k as i64);
-            let w = imprimo_core::fonts::text_width(&text, f.size.max(4.0));
+            let text = st.piece_text(&f, k);
+            let w = f.width(&text);
+            if f.is_qr() {
+                // the code still drawn in the preview fades, so only the moved one stands out
+                let f0 = self.num_f0.clone();
+                let w0 = f0.width(&text);
+                if let Some(g) = self.num_ghost(ui, i, &f0, "", w0) {
+                    ghosts.push(crate::NumGhost { fill: slint::Color::from_argb_u8(215, 255, 255, 255), old: true, ..g });
+                }
+            }
             if let Some(g) = self.num_ghost(ui, i, &f, &text, w) {
                 ghosts.push(g);
             }
@@ -4539,6 +4605,22 @@ impl App {
         ui.set_num_ghost_label(ss(label.unwrap_or_else(|| format!("X {}   Y {} mm", num(f.x), num(f.y)))));
         ui.set_num_ghost_lx(px as f32);
         ui.set_num_ghost_ly(py as f32);
+    }
+
+    /// Development: a QR code just being made bigger (after `debug_table`).
+    pub fn debug_qr_drag(&mut self, ui: &AppWindow) {
+        let Some(i) = self.plan.as_ref().and_then(|p| p.sides.get(self.side_idx)?.items.iter().position(|it| it.no.is_some())) else { return };
+        let Some(k) = self.num_fields.iter().position(|f| f.is_qr()) else { return };
+        let f = self.num_fields[k].clone();
+        self.num_sel = Some((i, k));
+        ui.set_num_sel_field(k as i32);
+        ui.set_tool(1);
+        self.view.num_drag = Some(NumDrag { item: i, field: k, off: (0.0, 0.0), start: (f.x, f.y), moved: true, handle: Some(((0.0, 1.0), (0.0, 0.0))), turn: None });
+        self.num_f0 = f.clone();
+        self.num_fields[k] = f.resized_qr((0.0, 1.0), mm(-8.0), mm(5.0));
+        self.show_num_fields(ui);
+        self.show_num_ghosts(ui, 300.0, 200.0, None);
+        self.show_num_sel(ui);
     }
 
     /// The selected number's frame with its handles (pointer tool).
@@ -5352,8 +5434,8 @@ impl App {
     }
 }
 
-pub const SECTION_KEYS: [&str; 17] =
-    ["file", "mode", "gang", "booklet", "signatures", "tile", "sheet", "layout", "duplex", "bleed", "marks", "crease", "layers", "export", "numbering", "separations", "run"];
+pub const SECTION_KEYS: [&str; 18] =
+    ["file", "mode", "gang", "booklet", "signatures", "tile", "sheet", "layout", "duplex", "bleed", "marks", "crease", "layers", "export", "numbering", "separations", "run", "cut"];
 
 thread_local! {
     pub static APP: RefCell<Option<Shared>> = const { RefCell::new(None) };
@@ -5599,4 +5681,46 @@ fn num_rgb(c: &str, cmyk: &[f64; 4]) -> slint::Color {
         "spot" => slint::Color::from_rgb_u8(226, 0, 26),
         _ => slint::Color::from_rgb_u8(0, 0, 0),
     }
+}
+
+/// Which row of the list "what stands here" a field has: a column, then the number of the
+/// piece, an own text and (addresses only) nothing.
+pub(crate) fn field_pick(f: &imprimo_core::settings::NumberField, columns: &[String]) -> i32 {
+    let n = columns.len();
+    let i = match imprimo_core::data::split(&f.text, columns) {
+        Some((_, key, _)) => columns.iter().position(|c| c == key[1..key.len() - 1].trim()).unwrap_or(n),
+        None if f.text.is_empty() && f.kind == "link" => n + 2,
+        None if f.text.is_empty() => n, // a QR code of the plain number
+        None => n + 1,
+    };
+    i as i32
+}
+
+/// A QR code as an image with one pixel per module, with its white edge – shown while it is
+/// dragged. Kept, because every move draws the codes of all pieces again.
+fn qr_image(text: &str, f: &imprimo_core::settings::NumberField) -> slint::Image {
+    thread_local!(static MADE: std::cell::RefCell<HashMap<(String, [u8; 3]), slint::Image>> = Default::default());
+    let c = if f.color == "white" { slint::Color::from_rgb_u8(0, 0, 0) } else { num_rgb(&f.color, &f.cmyk) };
+    let dark = [c.red(), c.green(), c.blue()];
+    let key = (text.to_string(), dark);
+    if let Some(img) = MADE.with_borrow(|m| m.get(&key).cloned()) {
+        return img;
+    }
+    let Some(q) = imprimo_core::data::qr(text) else { return Default::default() };
+    let n = q.len() + 8;
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(n as u32, n as u32);
+    for (i, p) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i % n, i / n);
+        let on = (4..n - 4).contains(&x) && (4..n - 4).contains(&y) && q[y - 4][x - 4];
+        let [r, g, b] = if on { dark } else { [255; 3] };
+        *p = slint::Rgb8Pixel { r, g, b };
+    }
+    let img = slint::Image::from_rgb8(buf);
+    MADE.with_borrow_mut(|m| {
+        if m.len() > 2000 {
+            m.clear();
+        }
+        m.insert(key, img.clone());
+    });
+    img
 }

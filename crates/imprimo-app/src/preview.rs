@@ -1046,10 +1046,8 @@ fn draw_number_boxes(pix: &mut Pixmap, frame: &Frame, side: usize, s2w: &Matrix)
     let dash = Stroke { width: 1.0, dash: StrokeDash::new(vec![3.0, 2.0], 0.0), ..Default::default() };
     for it in &sd.items {
         let (Some(k), Some(_)) = (it.no, it.page) else { continue };
-        let txt = imprimo_core::render::format_number(&s.num_format, s.num_start + k as i64);
         for f in &fields {
-            let size = f.size.max(4.0);
-            let w = imprimo_core::fonts::text_width(&txt, size);
+            let w = f.width(&s.piece_text(f, k));
             // the frame in the number's text space (baseline y = 0), then to the device
             let r = f.frame_rect(w);
             let m = compose(&compose(&f.text_matrix(w, it.h), &it.matrix), s2w);
@@ -1086,7 +1084,7 @@ fn badge(lvl: u8, cx: f64) -> String {
 }
 
 fn add_tags(doc: &mut lopdf::Document, side: &Side, tags: &Tags, s2w: &Matrix) {
-    use imprimo_core::fonts::{encode_str, make_font, text_width};
+    use imprimo_core::fonts::{encode_str, make_font, slug_width as text_width};
     use imprimo_core::geom::{mat, n};
     use lopdf::Object;
     let scale = s2w[0].hypot(s2w[1]) / tags.dpr; // logical px per pt

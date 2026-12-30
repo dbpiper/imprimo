@@ -106,8 +106,22 @@ mod tests {
     }
 }
 
-/// Width of a text set in the slug font at `size` pt (cp1252, as `encode` writes it).
+/// Can the small font show the text as it is (no accents dropped)?
+pub fn shows(text: &str) -> bool {
+    text.chars().all(|c| cp1252(c).is_some())
+}
+
+/// Width of a text on a piece at `size` pt: in the small font, or in the full one when the
+/// small one lacks a letter (č, ľ, ť).
 pub fn text_width(text: &str, size: f64) -> f64 {
+    if !shows(text) {
+        return crate::fonts_uni::text_width(text, size);
+    }
+    slug_width(text, size)
+}
+
+/// Width of a text set in the slug font at `size` pt (cp1252, as `encode` writes it).
+pub fn slug_width(text: &str, size: f64) -> f64 {
     static W: std::sync::OnceLock<Vec<i64>> = std::sync::OnceLock::new();
     let widths = W.get_or_init(|| {
         serde_json::from_str::<Metrics>(include_str!("../assets/slug-font.json")).map(|m| m.widths).unwrap_or_default()

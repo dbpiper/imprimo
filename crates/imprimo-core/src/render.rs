@@ -8,6 +8,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use crate::analyze::{fmt_g, PageInfo};
 use crate::crease::{crease_spec, fmt1};
 use crate::fonts::{encode_str, make_font};
+use crate::fonts_uni::UniFont;
 use crate::geom::*;
 use crate::i18n::{get_language, t, tf};
 use crate::pdf::{name, page_ids, page_to_form, real, rect_obj, text_obj, Copier};
@@ -214,7 +215,7 @@ pub fn format_number(fmt: &str, value: i64) -> String {
 
 /// Numbers on the pieces of one side (front only): every number field at its place
 /// (mm from the top-left corner of the piece), turned with the piece, in its own color.
-fn number_ops(side: &Side, s: &Settings, spot: bool) -> Vec<String> {
+fn number_ops(side: &Side, s: &Settings, spot: bool, uni: &mut Option<UniFont>) -> Vec<String> {
     let fields = s.number_fields();
     // a color of a number or its frame: fill (k, scn) or outline (K, SCN)
     let paint = |c: &str, cmyk: &[f64; 4], stroke: bool| -> String {
@@ -229,11 +230,13 @@ fn number_ops(side: &Side, s: &Settings, spot: bool) -> Vec<String> {
     let mut out = vec![];
     for it in &side.items {
         let (Some(k), Some(_)) = (it.no, it.page) else { continue };
-        let plain = format_number(&s.num_format, s.num_start + k as i64);
-        let txt = encode_str(&plain);
         for f in &fields {
+            let plain = s.piece_text(f, k);
+            if plain.is_empty() {
+                continue; // an empty cell of the table: nothing, no empty frame
+            }
             let size = f.size.max(4.0);
-            let width = crate::fonts::text_width(&plain, size);
+            let width = f.width(&plain);
             let local: Matrix = f.text_matrix(width, it.h);
             let m = compose(&local, &it.matrix);
             if f.has_frame() {
@@ -256,10 +259,51 @@ fn number_ops(side: &Side, s: &Settings, spot: bool) -> Vec<String> {
                 }
             }
             let fill = paint(&f.color, &f.cmyk, false);
+            if f.is_qr() {
+                if let Some(q) = crate::data::qr(&plain) {
+                    // a scanner needs dark on white with a white edge of 4 modules
+                    let dark = if f.color == "white" { "0 0 0 1 k" } else { &fill };
+                    out.push(format!("q {} cm {} {dark} {} f Q", mat(&m), qr_white(width, q.len()), qr_path(&q, width)));
+                }
+                continue;
+            }
+            if let (false, Some(u)) = (crate::fonts::shows(&plain), uni.as_mut()) {
+                out.push(format!("q {fill} {} cm BT /F2 {} Tf 0 0 Td <{}> Tj ET Q", mat(&m), n(size), u.encode(&plain)));
+                continue;
+            }
+            let txt = encode_str(&plain);
             out.push(format!("q {fill} {} cm BT /F1 {} Tf 0 0 Td ({txt}) Tj ET Q", mat(&m), n(size)));
         }
     }
     out
+}
+
+/// The white ground of a QR code of `len` modules, `side` pt wide.
+fn qr_white(side: f64, len: usize) -> String {
+    let e = 4.0 * side / len as f64;
+    format!("0 0 0 0 k {} {} {} {} re f", n(-e), n(-e), n(side + 2.0 * e), n(side + 2.0 * e))
+}
+
+/// The dark modules as one path; neighbors overlap a little, so no hairlines show.
+fn qr_path(q: &[Vec<bool>], side: f64) -> String {
+    let u = side / q.len() as f64;
+    let e = u * 0.02;
+    let f = |v: f64| format!("{v:.4}");
+    let mut out = vec![];
+    for (y, row) in q.iter().enumerate() {
+        let mut x = 0;
+        while x < row.len() {
+            let from = x;
+            while x < row.len() && row[x] {
+                x += 1;
+            }
+            if x > from {
+                out.push(format!("{} {} {} {} re", f(from as f64 * u), f(side - (y + 1) as f64 * u - e), f((x - from) as f64 * u), f(u + 2.0 * e)));
+            }
+            x += 1;
+        }
+    }
+    out.join(" ")
 }
 
 /// A rectangle (x0, y0, x1, y1) with rounded corners of radius `r` as a path.
@@ -494,7 +538,7 @@ fn dummy_ops(side: &Side) -> Vec<String> {
 }
 
 /// Content-stream text → bytes (each char is one Latin-1 byte, see `encode_str`).
-fn latin1(s: &str) -> Vec<u8> {
+pub(crate) fn latin1(s: &str) -> Vec<u8> {
     s.chars().map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }).collect()
 }
 
@@ -552,6 +596,9 @@ pub fn render_sources(sources: &[Source], plan: &Plan, s: &Settings, o: &RenderO
     let has_folds = s.crop_marks && plan.sides.iter().any(|sd| !sd.fold_nums.is_empty());
     let numbers = numbered(s) && o.label.is_none() && !o.dummy;
     let font = if s.slug || has_creases || has_folds || o.dummy || numbers { Some(make_font(&mut out)) } else { None };
+    // letters the small font lacks (č, ľ, ť) come from the full one
+    let mut uni = if numbers && s.num_source == "table" { Some(UniFont::new(&mut out)) } else { None };
+    let mut uni_used = false;
     // numbers in their own separation for a numbering unit, or plain black
     let cs_num = if numbers && s.number_fields().iter().any(|f| f.uses_spot()) {
         Some(out.add_object(Object::Array(vec![name("Separation"), name("Numbering"), name("DeviceCMYK"), Object::Reference(fnid)])))
@@ -715,7 +762,8 @@ pub fn render_sources(sources: &[Source], plan: &Plan, s: &Settings, o: &RenderO
             ops.push(format!("q /CSReg cs 1 scn {} Q", slug(side, plan, s, sh, bleed, &o.filename, &stamp, o.label.as_deref())));
         }
         if numbers && !side.is_back {
-            let body = number_ops(side, s, cs_num.is_some());
+            let body = number_ops(side, s, cs_num.is_some(), &mut uni);
+            uni_used |= body.iter().any(|o| o.contains(" BT /F2 "));
             if !body.is_empty() {
                 ops.push("q".into());
                 ops.extend(body);
@@ -746,6 +794,9 @@ pub fn render_sources(sources: &[Source], plan: &Plan, s: &Settings, o: &RenderO
         if let Some(f) = font {
             fd.set("F1", Object::Reference(f));
         }
+        if let (true, Some(u)) = (uni_used, &uni) {
+            fd.set("F2", Object::Reference(u.id));
+        }
         res.set("Font", Object::Dictionary(fd));
         if !gstates.is_empty() {
             res.set("ExtGState", Object::Dictionary(gstates.clone()));
@@ -773,6 +824,9 @@ pub fn render_sources(sources: &[Source], plan: &Plan, s: &Settings, o: &RenderO
     pages.set("Count", Object::Integer(kids.len() as i64));
     pages.set("Kids", Object::Array(kids));
     out.objects.insert(pages_id, Object::Dictionary(pages));
+    if let (true, Some(u)) = (uni_used, uni) {
+        u.finish(&mut out)?;
+    }
     let mut cat = Dictionary::new();
     cat.set("Type", name("Catalog"));
     cat.set("Pages", Object::Reference(pages_id));
@@ -896,21 +950,21 @@ mod number_tests {
         let mut s = Settings { numbering: true, ..Default::default() };
         // no frame: only the text, as before
         s.num_fields = vec![NumberField::default()];
-        let ops = number_ops(&side(), &s, false);
+        let ops = number_ops(&side(), &s, false, &mut None);
         assert_eq!(ops.len(), 1);
         assert!(ops[0].contains(" Tj "));
         // black fill, spot outline with round corners: the path first, then the text
         s.num_fields[0].fill = "black".into();
         s.num_fields[0].stroke = "spot".into();
         s.num_fields[0].radius = 1.0;
-        let ops = number_ops(&side(), &s, true);
+        let ops = number_ops(&side(), &s, true, &mut None);
         assert_eq!(ops.len(), 2);
         assert!(ops[0].contains("0 0 0 1 k") && ops[0].contains("/CSNum CS 1 SCN") && ops[0].ends_with(" c h B Q"), "{}", ops[0]);
         assert!(ops[1].contains(" Tj "));
         // a square frame is a plain rectangle
         s.num_fields[0].radius = 0.0;
         s.num_fields[0].stroke = "none".into();
-        let ops = number_ops(&side(), &s, true);
+        let ops = number_ops(&side(), &s, true, &mut None);
         assert!(ops[0].ends_with(" re f Q"), "{}", ops[0]);
     }
 }

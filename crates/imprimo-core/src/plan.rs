@@ -333,11 +333,14 @@ pub fn build_plan(infos: &[PageInfo], s: &Settings, gang: Option<&[GangJob]>) ->
     // the pages (and their turn) afterwards
     let turned = list.iter().any(|(_, r)| *r != 0);
     let ids: Vec<usize> = if turned { (0..list.len()).collect() } else { list.iter().map(|(p, _)| *p).collect() };
+    if numbered(s) && s.num_source == "table" && !s.num_table.is_empty() {
+        crate::data::load(&s.num_table).map_err(ImposeError)?; // moved or empty: say so
+    }
     // numbered tickets: one design (front, and back when two-sided) for every piece
     let design = |v: &[usize]| -> Vec<usize> {
         if numbered(s) {
             let d: Vec<usize> = v.iter().take(if s.duplex { 2 } else { 1 }).cloned().collect();
-            (0..s.num_count.max(1)).flat_map(|_| d.clone()).collect()
+            (0..s.piece_count()).flat_map(|_| d.clone()).collect()
         } else {
             v.to_vec()
         }

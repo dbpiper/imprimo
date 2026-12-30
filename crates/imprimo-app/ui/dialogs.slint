@@ -3,7 +3,7 @@
 // Each one has a global with its state (Rust sets it) and `open`.
 
 import { Palette } from "std-widgets.slint";
-import { T, Hint, NumField, IntField, Row, Theme, SegText, Button, IconButton, LineEdit, ComboBox, CheckBox, Switch, ScrollView, ListBox, TextArea, Icon, IssueItem } from "widgets.slint";
+import { T, Hint, NumField, IntField, Row, Theme, SegText, Button, IconButton, LineEdit, ComboBox, CheckBox, Switch, ScrollView, ListBox, TextArea, Icon, IssueItem , Help } from "widgets.slint";
 
 // The host of every panel: dims the window, swallows clicks and the wheel behind the card,
 // Escape or × closes. Only one level deep per panel; later panels are drawn on top.
@@ -811,6 +811,7 @@ export component SettingsPanel inherits Modal {
     callback save-summary-changed(bool);
     in property <bool> ask-close;
     callback ask-close-changed(bool);
+    callback help-changed(bool);
     callback accent(int);
     callback check-updates();
     title: T.t("settings_title");
@@ -902,6 +903,16 @@ export component SettingsPanel inherits Modal {
                 Switch {
                     checked: root.tool-labels;
                     toggled => { root.tool-labels-changed(self.checked); }
+                }
+            }
+            SettingRow {
+                icon: @image-url("icons/lightbulb.svg");
+                tile: #4C9A6A;
+                title: T.t("set_help_t");
+                sub: T.t("set_help_s");
+                Switch {
+                    checked <=> Help.on;
+                    toggled => { root.help-changed(self.checked); }
                 }
             }
             SettingRow {
@@ -2035,6 +2046,269 @@ export component SheetPanel inherits Modal {
                 text: T.t("close");
                 primary: true;
                 clicked => { SheetDlg.open = false; }
+            }
+        }
+    }
+}
+
+// Cutting plan: every cut with the size for the back gauge and a picture of the table.
+export struct CutRow {
+    turn: string,   // what to do with the pile first, "" = nothing
+    what: string,
+    size: string,
+    waste: bool,
+}
+
+export global CutDlg {
+    in-out property <bool> open;
+    in-out property <[CutRow]> rows;
+    in-out property <int> current;
+    in-out property <image> picture;
+    in-out property <string> info;
+    in-out property <string> result;
+}
+
+export component CutPanel inherits Modal {
+    callback step(int);
+    callback save();
+    property <CutRow> cut: CutDlg.rows[CutDlg.current];
+    title: T.t("cut_group");
+    card-width: 980px;
+    card-height: 680px;
+    auto-focus: false;
+    close => { CutDlg.open = false; }
+    // the arrow keys go through the cuts
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.close(); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.DownArrow) && CutDlg.current + 1 < CutDlg.rows.length { root.step(CutDlg.current + 1); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.UpArrow) && CutDlg.current > 0 { root.step(CutDlg.current - 1); return accept; }
+            reject
+        }
+        HorizontalLayout {
+            padding: 16px;
+            padding-top: 4px;
+            spacing: 18px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        Text {
+                            text: T.f("cut_n_of", "a=" + (CutDlg.current + 1) + "|b=" + CutDlg.rows.length);
+                            color: Theme.text-dim;
+                        }
+                        Text {
+                            text: root.cut.size + " mm";
+                            font-size: 30px;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Button {
+                                text: T.t("cut_back");
+                                enabled: CutDlg.current > 0;
+                                clicked => { root.step(CutDlg.current - 1); }
+                            }
+                            Button {
+                                text: T.t("cut_next");
+                                primary: true;
+                                enabled: CutDlg.current + 1 < CutDlg.rows.length;
+                                clicked => { root.step(CutDlg.current + 1); }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.cut.turn != "" ? root.cut.turn : T.t("cut_no_turn");
+                    color: root.cut.turn != "" ? Theme.accent : Theme.text-faint;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    height: 34px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: T.t("cut_gauge");
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: CutDlg.picture;
+                        image-fit: contain;
+                    }
+                }
+                Text {
+                    text: T.t(root.cut.waste ? "cut_red_waste" : "cut_red_piece");
+                    color: Theme.text-dim;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                width: 350px;
+                spacing: 8px;
+                Text { text: CutDlg.info; color: Theme.text-dim; wrap: word-wrap; }
+                Text { text: CutDlg.result; color: Theme.text; font-weight: 600; wrap: word-wrap; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        for r[i] in CutDlg.rows: VerticalLayout {
+                            if r.turn != "": Text {
+                                text: r.turn;
+                                color: Theme.accent;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                height: 26px;
+                                border-radius: 5px;
+                                background: i == CutDlg.current ? Theme.selected : rta.has-hover ? Theme.control-hover : transparent;
+                                rta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.step(i); keys.focus(); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+                                    Text { text: i + 1; width: 20px; color: Theme.text-faint; vertical-alignment: center; }
+                                    Text {
+                                        text: r.what;
+                                        color: r.waste ? Theme.text-dim : Theme.text;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    Text { text: r.size; color: Theme.text; font-weight: 600; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+                Hint { text: T.t("cut_check"); horizontal-stretch: 0; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: T.t("cut_save");
+                        icon: @image-url("icons/file-output.svg");
+                        clicked => { root.save(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: T.t("close");
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The card of a question mark: a drawing that follows the slider. It never changes the job.
+export global HelpDlg {
+    in-out property <bool> open;
+    in-out property <string> key;
+    in-out property <float> value;
+    in-out property <float> maximum: 10;
+    in-out property <float> step: 1;
+    in-out property <image> picture;
+    in-out property <string> note;
+    callback draw(string, float);
+}
+
+export component HelpPanel inherits Modal {
+    title: T.t("help_" + HelpDlg.key + "_t");
+    card-width: 460px;
+    close => { HelpDlg.open = false; }
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 4px;
+        spacing: 10px;
+        Rectangle {
+            height: 270px;
+            clip: true;
+            border-radius: 6px;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: HelpDlg.picture;
+                image-fit: contain;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            slider := Rectangle {
+                height: 24px;
+                horizontal-stretch: 1;
+                property <float> part: HelpDlg.maximum > 0 ? clamp(HelpDlg.value / HelpDlg.maximum, 0, 1) : 0;
+                function to(x: length) {
+                    HelpDlg.draw(HelpDlg.key, round(clamp((x - 8px) / (self.width - 16px), 0, 1) * HelpDlg.maximum / HelpDlg.step) * HelpDlg.step);
+                }
+                Rectangle {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Theme.control-hover;
+                    Rectangle { x: 0; width: parent.width * slider.part; height: parent.height; border-radius: 2px; background: Theme.accent; }
+                }
+                Rectangle {
+                    x: (parent.width - 16px) * slider.part;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: Theme.accent;
+                }
+                sta := TouchArea {
+                    mouse-cursor: pointer;
+                    moved => { if self.pressed { slider.to(self.mouse-x); } }
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { slider.to(self.mouse-x); } }
+                }
+            }
+            Text {
+                text: T.num(HelpDlg.value, HelpDlg.step < 0.5 ? 2 : 1) + " mm";
+                width: 64px;
+                font-weight: 700;
+                color: Theme.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: HelpDlg.note;
+            visible: HelpDlg.note != "";
+            color: Theme.accent;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Text {
+            text: T.t("help_" + HelpDlg.key);
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Hint { text: T.t("help_only"); }
+            Button {
+                text: T.t("close");
+                primary: true;
+                clicked => { root.close(); }
             }
         }
     }

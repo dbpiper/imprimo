@@ -52,6 +52,7 @@ mod macos_open;
 mod dialogs;
 mod preview;
 mod seps;
+mod start;
 mod store;
 mod windows;
 
@@ -429,6 +430,10 @@ fn main() -> Result<(), slint::PlatformError> {
             a.open_in_tab(&ui, |a| a.open_file(&ui, &p));
         }
     });
+    on!(on_fix_search, |ui, a, q: slint::SharedString| {
+        let _ = &a;
+        ui.set_fixes(app::model(start::search(&q)));
+    });
     on!(on_open_recent, |ui, a, i: i32| {
         if let Some(p) = a.recent().get(i as usize).cloned() {
             a.open_in_tab(&ui, |a| a.open_any(&ui, &p));
@@ -772,7 +777,35 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_sep_single, |ui, a, i: i32| a.sep_single(&ui, i));
     on!(on_view_hover, |ui, a, x: f32, y: f32| a.view_hover(&ui, x as f64, y as f64));
     on!(on_num_field_edit, |ui, a, i: i32, key: slint::SharedString, v: f32| a.num_field_edit(&ui, i.max(0) as usize, &key, v as f64));
-    on!(on_num_field_add, |ui, a| a.num_field_add(&ui));
+    on!(on_num_field_text, |ui, a, i: i32, part: i32, text: slint::SharedString| a.num_field_text(&ui, i.max(0) as usize, part, &text));
+    on!(on_num_field_pick, |ui, a, i: i32, k: i32| a.num_field_pick(&ui, i.max(0) as usize, k));
+    on!(on_num_item_opened, |ui, a, i: i32| a.num_item_opened(&ui, i.max(0) as usize));
+    on!(on_num_source_chosen, |ui, a, table: bool| a.num_source_chosen(&ui, table));
+    on!(on_pick_table, |ui, a| {
+        a.pick_table(&ui);
+    });
+    on!(on_data_row_go, |ui, a, k: i32| a.data_row_go(&ui, k));
+    on!(on_show_cut_plan, |ui, a| a.show_cut_plan(&ui));
+    on!(on_cut_step, |ui, a, i: i32| a.cut_step(&ui, i.max(0) as usize));
+    on!(on_save_cut_slip, |ui, a| a.save_cut_slip(&ui));
+    on!(on_help_changed, |_ui, a, on: bool| {
+        a.store.set("help_marks", on);
+    });
+    {
+        let w = ui.as_weak();
+        ui.global::<Help>().on_ask(move |key| {
+            if let Some(ui) = w.upgrade() {
+                app::extras::help_ask(&ui, &key);
+            }
+        });
+        let w = ui.as_weak();
+        ui.global::<HelpDlg>().on_draw(move |key, v| {
+            if let Some(ui) = w.upgrade() {
+                app::extras::help_draw(&ui, &key, v as f64);
+            }
+        });
+    }
+    on!(on_num_field_add, |ui, a, kind: i32| a.num_field_add(&ui, kind));
     on!(on_num_field_align, |ui, a, i: i32, how: i32| a.num_field_align(&ui, i.max(0) as usize, how));
     on!(on_num_field_remove, |ui, a, i: i32| a.num_field_remove(&ui, i.max(0) as usize));
     on!(on_save_calibration, |ui, a| {
@@ -967,6 +1000,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_show_tool_labels(a.store.bool("tool_labels", true));
         ui.set_save_summary(a.store.bool("save_summary", true));
         ui.set_ask_close(a.store.bool("ask_close", true));
+        ui.global::<Help>().set_on(a.store.bool("help_marks", true));
         let blue = a.store.str("accent", "violet") == "blue";
         ui.global::<Theme>().set_blue(blue);
         #[cfg(target_os = "macos")]
@@ -978,7 +1012,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_run_pct(a.store.get("run/pct").and_then(|v| v.as_f64()).unwrap_or(3.0) as f32);
         ui.set_novice(a.store.str("level", "") == "novice");
         ui.set_level_known(!a.store.str("level", "").is_empty());
-        ui.set_wizard_at_start(a.store.bool("wizard_at_start", true));
+        ui.set_wizard_at_start(a.store.bool("wizard_at_start", false));
     });
     // the title bar color can be set only once the system window exists
     {
@@ -1003,7 +1037,7 @@ fn main() -> Result<(), slint::PlatformError> {
         with_app(|a| a.refresh(&ui));
         // first start: beginner or advanced; beginners start with the guide
         let (level, ask, wizard) =
-            with_app(|a| (a.store.str("level", ""), a.store.bool("ask_level", false), a.store.bool("wizard_at_start", true))).unwrap_or_default();
+            with_app(|a| (a.store.str("level", ""), a.store.bool("ask_level", false), a.store.bool("wizard_at_start", false))).unwrap_or_default();
         if level.is_empty() || ask {
             ui.global::<WelcomeDlg>().set_open(true);
         } else if level == "novice" && wizard {
@@ -1171,6 +1205,36 @@ fn main() -> Result<(), slint::PlatformError> {
                 "piece" => {
                     with_app(|a| a.debug_piece(&ui));
                 }
+                w if w.starts_with("cut") => {
+                    ui.set_tab(2);
+                    let i = w[3..].parse::<usize>().unwrap_or(0); // cut5: the sixth cut
+                    with_app(|a| {
+                        a.show_cut_plan(&ui);
+                        a.cut_step(&ui, i);
+                    });
+                }
+                w if w.starts_with("help-") => app::extras::help_ask(&ui, &w[5..]),
+                "numbers" => {
+                    ui.set_tab(1);
+                    with_app(|a| a.lesson_numbering(&ui));
+                    ui.set_num_look(true);
+                    ui.invoke_show_section(1, 14, 2);
+                }
+                // IMPRIMO_DEBUG_TABLE=file.csv: name, seat and a QR code from a table
+                "table" | "table1" | "qr-drag" => {
+                    let open = if which == "table1" { 1 } else { 2 };
+                    ui.set_tab(1);
+                    with_app(|a| {
+                        a.debug_table(&ui, &std::env::var("IMPRIMO_DEBUG_TABLE").unwrap_or_default(), open);
+                    });
+                    if which == "qr-drag" {
+                        slint::Timer::single_shot(std::time::Duration::from_millis(1500), || {
+                            if let Some(ui) = main_ui() {
+                                with_app(|a| a.debug_qr_drag(&ui));
+                            }
+                        });
+                    }
+                }
                 "keys" => ui.global::<ShortcutsDlg>().set_open(true),
                 // the saving progress card with sample values
                 "export" => {
@@ -1285,6 +1349,8 @@ fn main() -> Result<(), slint::PlatformError> {
                         with_app(|a| a.changed(&ui));
                     }
                 }
+                // the search of the start screen: jumps to a section of the panel
+                "fix" => ui.invoke_show_section(0, 8, -1),
                 "save" => {
                     with_app(|a| a.save(&ui));
                 }

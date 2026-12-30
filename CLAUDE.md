@@ -38,16 +38,18 @@ Slovak, technically precise and practical. Private notes (not in git): `CLAUDE.l
 crates/imprimo-core/src   geom, analyze (PageInfo, spreads), settings, plan (all modes), signatures,
                           crease, render (marks, info line, numbering, color bar, layers/OCG, fold
                           dummy), outline (text to outlines), color + cmyk (RGB to CMYK),
+                          cutplan (guillotine cuts + slip), data (CSV tables, QR), fonts_uni,
                           export (PDF/X), preflight, presets, pages (page edits), i18n
 crates/imprimo-core/assets strings.json (SK/EN), DejaVu subset, FOGRA39L ICC
 crates/imprimo-cli        command line (`--set field=value`, fields of Settings)
 crates/imprimo-app/src    main.rs (startup, callbacks, winit hooks), app.rs (controller), preview.rs
                           (worker thread: pdfium bitmaps, overview, separations), seps.rs (MuPDF),
-                          windows.rs (panels), hotfolder.rs, dialogs.rs (file dialogs: dialogs::file),
+                          windows.rs (panels), start.rs (problem search), extras.rs (cutting plan, tables, help drawings), hotfolder.rs, dialogs.rs (file dialogs: dialogs::file),
                           crash.rs (panic guard + log), macos_open.rs (Finder open, title bar, Dock,
                           menu icons), linux.rs (.desktop, X11)
 crates/imprimo-app/ui     main.slint (window), dialogs.slint (in-window panels: global XDlg +
-                          XPanel inherits Modal), widgets.slint (Theme, controls), menubar.part
+                          XPanel inherits Modal), widgets.slint (Theme, controls), start.slint
+                          (screen without a file), menubar.part
                           (macOS menus), icons/ (Lucide), icons/menu/ (tools/make_menu_icons.py)
 docs/                     website on GitHub Pages (https://imprimo-imposition.github.io/imprimo/)
 site/                     draft of the 0.9 website (becomes docs/ at the 0.9.0 release)

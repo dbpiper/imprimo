@@ -26,6 +26,12 @@ The user interface is in Slovak and English (*Settings → Language*).
 - **Job tabs** – every PDF or project in its own tab with its own settings.
 - **Numbered tickets** – any number of numbers per piece, placed by clicking in the preview, own color
   (white, CMYK, spot), a frame with fill and outline, turned by any angle by dragging past a corner.
+- **Texts from a table** – names, seats or codes from a CSV file (Excel, Numbers, LibreOffice), as
+  text or QR codes (a page to open or a plain text), one piece for every row
+- **Cutting plan** – the order of the cuts on a guillotine, the size for each and when to turn the
+  pile, with drawings and a slip to print
+- **Help where you need it** – the start screen finds a setting by the problem, question marks in the
+  panel show what a setting does
 - **Folders from single pages** – pages exported panel by panel (a menu of 6 pages 140 × 297 mm) are
   joined into one product of 2 – 4 panels in print order, with creases at the joins.
 - **Page list with turns** – `6-8,1,6-8,1,2-5@180,2-5@180` turns pages upside down in their place
