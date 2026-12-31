@@ -73,8 +73,12 @@ impl App {
     fn stash(&self, ui: &AppWindow) -> Option<Stash> {
         self.src.as_ref()?;
         let dir = self.project.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf()).unwrap_or_default();
+        let mut snapshot = self.project_json(ui, &dir, &|p| p.to_string())?;
+        if let Some(im) = &self.images {
+            snapshot["images"]["temp"] = im.file.to_string_lossy().into_owned().into();
+        }
         Some(Stash {
-            snapshot: self.project_json(ui, &dir, &|p| p.to_string())?,
+            snapshot,
             docs: self.job_docs(),
             gang_file: self.gang.as_ref().map(|g| g.path.clone()),
             step: ui.get_tab(),
@@ -246,7 +250,7 @@ impl App {
         let Some(p) = crate::dialogs::file(|d| d
             .set_title(t("tab_open_title"))
             .set_directory(&self.last_dir)
-            .add_filter(t("tab_open_filter"), &["pdf", "PDF", "imprimo"])
+            .add_filter(t("tab_open_filter"), &["pdf", "PDF", "jpg", "JPG", "jpeg", "JPEG", "png", "PNG", "imprimo"])
             .pick_file())
         else {
             return;
@@ -322,6 +326,7 @@ impl App {
         self.src = None;
         self.base = None;
         self.path = None;
+        self.images = None;
         self.extra_docs.clear();
         self.extra_paths.clear();
         self.edits = None;

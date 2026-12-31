@@ -17,6 +17,7 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std", "g
 moxcms = { version = "0.8", features = ["any_to_any"] }
 jpeg-decoder = "0.3"
 jpeg-encoder = "0.6"
+png = "0.18"
 flate2 = "1"
 subsetter = "0.2"
 qrcodegen = "1.8"

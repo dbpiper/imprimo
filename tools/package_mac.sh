@@ -48,6 +48,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSHandlerRank</key><string>Alternate</string>
     <key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array>
   </dict><dict>
+    <key>CFBundleTypeName</key><string>Picture</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array><string>public.jpeg</string><string>public.png</string></array>
+  </dict><dict>
     <key>CFBundleTypeName</key><string>Imprimo project</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
     <key>LSHandlerRank</key><string>Owner</string>

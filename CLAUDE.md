@@ -39,12 +39,13 @@ crates/imprimo-core/src   geom, analyze (PageInfo, spreads), settings, plan (all
                           crease, render (marks, info line, numbering, color bar, layers/OCG, fold
                           dummy), outline (text to outlines), color + cmyk (RGB to CMYK),
                           cutplan (guillotine cuts + slip), data (CSV tables, QR), fonts_uni,
-                          export (PDF/X), preflight, presets, pages (page edits), i18n
+                          export (PDF/X), preflight, presets, pages (page edits),
+                          pictures (JPG/PNG to PDF pages), i18n
 crates/imprimo-core/assets strings.json (SK/EN), DejaVu subset, FOGRA39L ICC
 crates/imprimo-cli        command line (`--set field=value`, fields of Settings)
 crates/imprimo-app/src    main.rs (startup, callbacks, winit hooks), app.rs (controller), preview.rs
                           (worker thread: pdfium bitmaps, overview, separations), seps.rs (MuPDF),
-                          windows.rs (panels), start.rs (problem search), extras.rs (cutting plan, tables, help drawings), hotfolder.rs, dialogs.rs (file dialogs: dialogs::file),
+                          windows.rs (panels), start.rs (problem search), extras.rs (cutting plan, tables, help drawings), images.rs (JPG/PNG panel), hotfolder.rs, dialogs.rs (file dialogs: dialogs::file),
                           crash.rs (panic guard + log), macos_open.rs (Finder open, title bar, Dock,
                           menu icons), linux.rs (.desktop, X11)
 crates/imprimo-app/ui     main.slint (window), dialogs.slint (in-window panels: global XDlg +

@@ -426,7 +426,7 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_numbering_on, |ui, a| a.numbering_on(&ui));
     on!(on_sheet_changed, |ui, a| a.sheet_changed(&ui));
     on!(on_open_file, |ui, a| {
-        if let Some(p) = dialogs::open_pdf(&t("open_title"), &a.last_dir.clone()) {
+        if let Some(p) = dialogs::open_source(&t("open_title"), &a.last_dir.clone()) {
             a.open_in_tab(&ui, |a| a.open_file(&ui, &p));
         }
     });
@@ -786,6 +786,33 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     on!(on_data_row_go, |ui, a, k: i32| a.data_row_go(&ui, k));
     on!(on_show_cut_plan, |ui, a| a.show_cut_plan(&ui));
+    on!(on_images_change, |ui, a| a.images_change(&ui));
+    macro_rules! img {
+        ($setter:ident, |$ui:ident, $a:ident $(, $arg:ident : $ty:ty)*| $body:expr) => {{
+            let w = ui.as_weak();
+            ui.global::<ImgDlg>().$setter(move |$($arg: $ty),*| {
+                let Some($ui) = w.upgrade() else { return };
+                with_app(|$a| $body);
+            });
+        }};
+    }
+    img!(on_size, |ui, a, i: i32| a.images_size(&ui, i.max(0) as usize));
+    img!(on_own_size, |ui, a, w: f32, h: f32| a.images_own_size(&ui, w as f64, h as f64));
+    img!(on_make_smaller, |ui, a| a.images_smaller(&ui));
+    img!(on_fit, |ui, a, cover: bool, bleed: bool| a.images_fit(&ui, cover, bleed));
+    img!(on_select, |ui, a, i: i32| a.images_select(&ui, i.max(0) as usize));
+    img!(on_turn, |ui, a| a.images_turn(&ui));
+    img!(on_center, |ui, a| a.images_center(&ui));
+    img!(on_remove, |ui, a| a.images_remove(&ui));
+    img!(on_drag, |ui, a, start: bool, dx: f32, dy: f32| a.images_drag(&ui, start, dx as f64, dy as f64));
+    img!(on_done, |ui, a| a.images_done(&ui));
+    img!(on_cancel, |ui, a| a.images_close(&ui));
+    img!(on_add, |ui, a| {
+        let files = dialogs::open_pictures(&t("img_add_title"), &a.last_dir.clone());
+        if !files.is_empty() {
+            a.images_add(&ui, files);
+        }
+    });
     on!(on_cut_step, |ui, a, i: i32| a.cut_step(&ui, i.max(0) as usize));
     on!(on_save_cut_slip, |ui, a| a.save_cut_slip(&ui));
     on!(on_help_changed, |_ui, a, on: bool| {
@@ -867,7 +894,7 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_wizard_finish, |ui, a, job: i32, both: bool, sheet: i32| {
         a.apply_wizard(&ui, job.max(0) as usize, both, sheet.max(0) as usize);
         if a.src.is_none() {
-            if let Some(p) = dialogs::open_pdf(&t("open_title"), &a.last_dir.clone()) {
+            if let Some(p) = dialogs::open_source(&t("open_title"), &a.last_dir.clone()) {
                 a.open_file(&ui, &p);
             }
         }
@@ -1388,6 +1415,31 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     });
                 }
+                // IMPRIMO_DEBUG_IMAGES=a.jpg|b.png: the panel for pictures; "images-go" puts them on
+                // the sheet, "images-tabs" also opens a PDF, comes back and opens the panel again
+                w if w.starts_with("images") => {
+                    let files: Vec<String> = std::env::var("IMPRIMO_DEBUG_IMAGES").unwrap_or_default().split('|').map(String::from).collect();
+                    let pdf = std::env::var("IMPRIMO_DEBUG_PDF").unwrap_or_default();
+                    with_app(|a| a.drop_files(&ui, files));
+                    let wait = |ms: u64, f: fn(&mut App, &AppWindow, &str), pdf: String| {
+                        slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
+                            if let Some(ui) = main_ui() {
+                                with_app(|a| f(a, &ui, &pdf));
+                            }
+                        });
+                    };
+                    if w != "images" {
+                        wait(1500, |a, ui, _| a.images_done(ui), String::new());
+                    }
+                    if let Ok(p) = std::env::var("IMPRIMO_DEBUG_PROJECT") {
+                        wait(4000, |a, ui, p| { a.write_project(ui, std::path::Path::new(p)); }, p);
+                    }
+                    if w == "images-tabs" {
+                        wait(4000, |a, ui, p| { a.open_in_tab(ui, |a| a.open_file(ui, p)); }, pdf);
+                        wait(6000, |a, ui, _| a.tab_select(ui, 0), String::new());
+                        wait(8000, |a, ui, _| a.images_change(ui), String::new());
+                    }
+                }
                 "best" => {
                     with_app(|a| a.best_sheet(&ui));
                 }
@@ -1518,6 +1570,7 @@ fn quit(a: &mut App, ui: &AppWindow) {
     a.store.set("window_h", sz.height as f64);
     a.store_settings(ui);
     a.cleanup();
+    a.images_forget();
     let _ = slint::quit_event_loop();
 }
 

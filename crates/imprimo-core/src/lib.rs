@@ -21,6 +21,7 @@ pub mod outline;
 pub mod pages;
 pub mod pdf;
 pub mod pdfinfo;
+pub mod pictures;
 pub mod plan;
 pub mod preflight;
 pub mod presets;

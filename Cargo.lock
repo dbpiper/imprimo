@@ -2508,6 +2508,7 @@ dependencies = [
  "jpeg-encoder",
  "lopdf",
  "moxcms",
+ "png 0.18.1",
  "qrcodegen",
  "serde",
  "serde_json",

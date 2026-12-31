@@ -4,9 +4,9 @@ import { Palette } from "std-widgets.slint";
 import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, ToolBoxButton, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem, Spot, Help, HelpMark } from "widgets.slint";
 import { StartScreen, FixItem } from "start.slint";
 
-import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, CutDlg, CutPanel, CutRow, HelpDlg, HelpPanel, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
+import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, CutDlg, CutPanel, CutRow, ImgDlg, ImgPanel, ImgItem, ImgSize, HelpDlg, HelpPanel, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
 
-export { CutDlg, CutRow, HelpDlg, Help, SaveDlg, ExportDlg, NoteDlg, NoteButton, Relayout, ShortcutsDlg, T, Theme, CheckItem, IssueItem, SegItem, InputDlg, PresetsDlg, CoverDlg, SpotsDlg, SpotRow, ExamplesDlg, Lesson, AboutDlg, TextDlg, SettingsDlg, WelcomeDlg, WizardDlg, FoldDlg, SigFoldDlg, SigInfo, HotDlg, BatchDlg, BatchRow, SheetDlg, SheetRow, Palette }
+export { CutDlg, CutRow, ImgDlg, ImgItem, ImgSize, HelpDlg, Help, SaveDlg, ExportDlg, NoteDlg, NoteButton, Relayout, ShortcutsDlg, T, Theme, CheckItem, IssueItem, SegItem, InputDlg, PresetsDlg, CoverDlg, SpotsDlg, SpotRow, ExamplesDlg, Lesson, AboutDlg, TextDlg, SettingsDlg, WelcomeDlg, WizardDlg, FoldDlg, SigFoldDlg, SigInfo, HotDlg, BatchDlg, BatchRow, SheetDlg, SheetRow, Palette }
 
 // Every value of the panel; Rust turns it into imprimo_core::Settings.
 export struct Form {
@@ -960,6 +960,8 @@ export component AppWindow inherits Window {
     pure callback page-slot(length, length) -> int;
     in-out property <int> page-drag-slot: -1;
     callback append-pdf();
+    in property <bool> from-images;   // the job is made of JPG or PNG pictures
+    callback images-change();
     callback reset-edits();
     in property <bool> pages-edited;
     in property <int> page-sel-count;
@@ -1372,6 +1374,10 @@ export component AppWindow inherits Window {
                         wrap: l.bold ? no-wrap : word-wrap;
                         overflow: elide;
                         min-width: 0px;
+                    }
+                    if root.file-lines.length > 0 && root.from-images: Button {
+                        text: T.t("img_change");
+                        clicked => { root.images-change(); }
                     }
                     // page edits: append, state, restore
                     if root.file-lines.length > 0: HorizontalLayout {
@@ -4694,6 +4700,7 @@ export component AppWindow inherits Window {
         step(i) => { root.cut-step(i); }
         save => { root.save-cut-slip(); }
     }
+    if ImgDlg.open: ImgPanel { x: 0; y: 0; width: root.width; height: root.height; }
     if HelpDlg.open: HelpPanel { x: 0; y: 0; width: root.width; height: root.height; }
     if SheetDlg.open: SheetPanel {
         x: 0;

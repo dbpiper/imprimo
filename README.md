@@ -26,6 +26,8 @@ The user interface is in Slovak and English (*Settings → Language*).
 - **Job tabs** – every PDF or project in its own tab with its own settings.
 - **Numbered tickets** – any number of numbers per piece, placed by clicking in the preview, own color
   (white, CMYK, spot), a frame with fill and outline, turned by any angle by dragging past a corner.
+- **JPG and PNG pictures** – choose the trimmed size, what is cut off and the bleed; Imprimo says if the
+  picture will be sharp. The JPG goes into the PDF without a second compression
 - **Texts from a table** – names, seats or codes from a CSV file (Excel, Numbers, LibreOffice), as
   text or QR codes (a page to open or a plain text), one piece for every row
 - **Cutting plan** – the order of the cuts on a guillotine, the size for each and when to turn the

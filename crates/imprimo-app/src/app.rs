@@ -30,6 +30,8 @@ use crate::store::Store;
 mod job;
 #[path = "extras.rs"]
 pub mod extras;
+#[path = "images.rs"]
+pub mod images;
 
 use crate::{AppWindow, CheckItem, FileLine, IssueItem, JobRow, LayerData, PickCell, Thumb, Tick};
 
@@ -132,6 +134,11 @@ pub struct App {
     /// how to open the job again once its missing PDF was found (see `load_project`)
     pub src_retry: Option<Box<dyn FnOnce(&mut App, &AppWindow)>>,
     pub found_src: Option<String>,
+    /// the open job is made of pictures; what is opened next; the panel; PDFs to delete
+    images: Option<images::Images>,
+    next_images: Option<images::NextImages>,
+    img: Option<images::ImgEdit>,
+    image_files: Vec<PathBuf>,
     /// numbering was just switched on: select the first number when the sheet renders
     num_sel_first: bool,
     pub ui: slint::Weak<AppWindow>,
@@ -241,6 +248,10 @@ impl App {
         let app = Rc::new(RefCell::new(App {
             src_retry: None,
             found_src: None,
+            images: None,
+            next_images: None,
+            img: None,
+            image_files: vec![],
             num_sel_first: false,
             ui: ui.as_weak(),
             store,
@@ -1118,7 +1129,16 @@ impl App {
     // ------------------------------------------------------------ files
 
     pub fn open_file(&mut self, ui: &AppWindow, path: &str) {
-        let doc = match self.pdf(path) {
+        let mut next = self.next_images.take();
+        if next.is_none() && imprimo_core::pictures::is_picture(path) {
+            self.images_ask(ui, vec![path.to_string()]);
+            return;
+        }
+        let doc = match &mut next {
+            Some(n) => self.images_pdf(path, n),
+            None => self.pdf(path),
+        };
+        let doc = match doc {
             Ok(d) => d,
             Err(e) => {
                 crate::dialogs::warn(&e.0);
@@ -1136,6 +1156,7 @@ impl App {
         ui.set_pages_edited(false);
         ui.set_page_sel_count(0);
         self.path = Some(path.to_string());
+        self.images = next.and_then(|n| Some(images::Images { job: n.job, file: n.file? }));
         if !self.quiet_open {
             // a new PDF starts at the first step (a restored tab keeps its own step)
             ui.set_tab(0);
@@ -1235,6 +1256,7 @@ impl App {
             lines.push(FileLine { text: ss(tf("src_made", &[("app", &app)])), bold: false, gray: true });
         }
         ui.set_file_lines(model(lines));
+        ui.set_from_images(self.images.is_some());
         ui.set_std_keep_name(ss(pr.pdfx.clone().unwrap_or_else(|| t("src_no_std"))));
         let cur = ui.get_form().icc;
         self.fill_icc(ui);
@@ -3071,6 +3093,7 @@ impl App {
             "source": fr(&src),
             "appended": self.extra_paths.iter().map(|p| fr(p)).collect::<Vec<_>>(),
             "edits": self.edits,
+            "images": self.images_json(&fr),
             "settings": serde_json::to_value(&s).unwrap_or_default(),
             "sheet_key": self.sheet_key(ui),
             "layers": layers,
@@ -3146,6 +3169,7 @@ impl App {
         all.extend(self.extra_paths.iter().cloned());
         all.extend(self.layers.iter().map(|e| e.layer.path.clone()));
         all.extend(self.jobs.iter().map(|j| j.path.clone()));
+        all.extend(self.images.iter().flat_map(|im| im.job.items.iter().map(|p| p.path.clone())));
         let mut copies: HashMap<String, String> = HashMap::new();
         for p in all {
             if copies.contains_key(&p) {
@@ -3226,7 +3250,7 @@ impl App {
                             if !yes {
                                 return;
                             }
-                            let (Some(p), Some(ui)) = (crate::dialogs::open_pdf(&t("proj_find"), &dir), uw.upgrade()) else { return };
+                            let (Some(p), Some(ui)) = (crate::dialogs::open_source(&t("proj_find"), &dir), uw.upgrade()) else { return };
                             with_app(|a| {
                                 a.found_src = Some(p);
                                 retry(a, &ui);
@@ -3242,6 +3266,9 @@ impl App {
             search.push(d.to_path_buf());
         }
         let mut skipped: Vec<String> = vec![];
+        if let Some(im) = v.get("images").filter(|i| !i.is_null()) {
+            self.next_images = self.images_from_json(im, &src, &|f| resolve(f, &search), &mut skipped);
+        }
         self.loading = true;
         self.open_file(ui, &src);
         self.loading = false;
@@ -3342,6 +3369,9 @@ impl App {
     fn view_path(&self) -> Option<PathBuf> {
         if self.edits.is_some() {
             return self.edit_path.clone();
+        }
+        if let Some(im) = &self.images {
+            return Some(im.file.clone());
         }
         self.path.as_ref().map(PathBuf::from)
     }
@@ -5382,7 +5412,16 @@ impl App {
             self.batch_add(ui, paths);
             return;
         }
+        // pictures ask for their size first, all of them together
+        let (pics, paths): (Vec<String>, Vec<String>) = paths.into_iter().partition(|p| imprimo_core::pictures::is_picture(p));
+        let foreign: Vec<String> = paths.iter().filter(|p| images::is_foreign_picture(p)).map(|p| basename(p)).collect();
         let pdfs: Vec<String> = paths.into_iter().filter(|p| is_pdf(p)).collect();
+        if !foreign.is_empty() {
+            crate::dialogs::warn(&tf("img_foreign", &[("names", &foreign.join("\n"))]));
+        }
+        if !pics.is_empty() {
+            self.images_ask(ui, pics);
+        }
         if pdfs.is_empty() {
             return;
         }
@@ -5399,6 +5438,9 @@ impl App {
     pub fn cleanup(&mut self) {
         if let Some(g) = &self.gang {
             let _ = std::fs::remove_file(&g.path);
+        }
+        if let Some(im) = &self.images {
+            let _ = std::fs::remove_file(&im.file);
         }
     }
 

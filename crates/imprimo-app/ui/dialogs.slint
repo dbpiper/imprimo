@@ -2220,6 +2220,294 @@ export component CutPanel inherits Modal {
     }
 }
 
+// JPG and PNG pictures: how big after trimming, what is cut off, how sharp it will be.
+export struct ImgItem {
+    picture: image,
+    level: int,      // 0 sharp, 1 usable, 2 blurry
+}
+
+export struct ImgSize {
+    name: string,
+    text: string,
+    on: bool,
+}
+
+export global ImgDlg {
+    in-out property <bool> open;
+    in-out property <bool> change;    // the open job is changed
+    in-out property <bool> busy;
+    in-out property <bool> loading;
+    in-out property <string> name;
+    in-out property <string> info;
+    in-out property <[ImgSize]> sizes;
+    // the piece and the picture on it, in mm from the top left corner of the trim
+    in-out property <float> w: 150;
+    in-out property <float> h: 100;
+    in-out property <float> bleed;
+    in-out property <float> px;
+    in-out property <float> py;
+    in-out property <float> pw;
+    in-out property <float> ph;
+    in-out property <image> picture;
+    in-out property <bool> movable;
+    in-out property <bool> cover;
+    in-out property <bool> bleed-on;
+    in-out property <int> level;
+    in-out property <string> quality;
+    in-out property <string> quality-text;
+    in-out property <string> smaller;
+    in-out property <string> hint;
+    in-out property <bool> many;
+    in-out property <[ImgItem]> items;
+    in-out property <int> current;
+    callback size(int);
+    callback own-size(float, float);
+    callback make-smaller();
+    callback fit(bool, bool);         // fill the piece, bleed
+    callback select(int);
+    callback turn();
+    callback center();
+    callback remove();
+    callback add();
+    callback drag(bool, float, float); // start, mm since the press
+    callback done();
+    callback cancel();
+}
+
+component ImgChoice inherits Rectangle {
+    in property <string> name;
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent : ta.has-hover ? Theme.text-faint : Theme.border;
+    background: root.on ? Theme.selected : Theme.control;
+    VerticalLayout {
+        padding: 7px;
+        padding-left: 9px;
+        padding-right: 6px;
+        alignment: center;
+        spacing: 1px;
+        Text { text: root.name; color: root.on ? Theme.selected-text : Theme.text; font-size: Theme.font; font-weight: 600; overflow: elide; }
+        Text { text: root.text; color: Theme.text-dim; font-size: Theme.font-small; wrap: word-wrap; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ImgHead inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+export component ImgPanel inherits Modal {
+    pure function tint(level: int) -> color {
+        return level == 0 ? Theme.ok : level == 1 ? Theme.warn : Theme.error;
+    }
+    title: ImgDlg.name;
+    card-width: 960px;
+    card-height: 660px;
+    close => { ImgDlg.cancel(); }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        padding: 16px;
+        padding-top: 0px;
+        spacing: 18px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            Text { text: ImgDlg.info; color: Theme.text-dim; font-size: Theme.font; overflow: elide; }
+            stage := Rectangle {
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+                background: Theme.track;
+                border-radius: 8px;
+                clip: true;
+                property <float> room: max(ImgDlg.w, ImgDlg.h) * 0.1 + 3;
+                // length of one mm on the screen
+                property <length> u: min(self.width / (ImgDlg.w + 2 * self.room), self.height / (ImgDlg.h + 2 * self.room));
+                property <length> x0: (self.width - ImgDlg.w * self.u) / 2;
+                property <length> y0: (self.height - ImgDlg.h * self.u) / 2;
+                // the part that is cut off
+                if ImgDlg.cover: Image {
+                    x: stage.x0 + ImgDlg.px * stage.u;
+                    y: stage.y0 + ImgDlg.py * stage.u;
+                    width: ImgDlg.pw * stage.u;
+                    height: ImgDlg.ph * stage.u;
+                    source: ImgDlg.picture;
+                    image-fit: fill;
+                    opacity: 0.25;
+                }
+                paper := Rectangle {
+                    x: stage.x0 - ImgDlg.bleed * stage.u;
+                    y: stage.y0 - ImgDlg.bleed * stage.u;
+                    width: (ImgDlg.w + 2 * ImgDlg.bleed) * stage.u;
+                    height: (ImgDlg.h + 2 * ImgDlg.bleed) * stage.u;
+                    background: white;
+                    clip: true;
+                    Image {
+                        x: (ImgDlg.px + ImgDlg.bleed) * stage.u;
+                        y: (ImgDlg.py + ImgDlg.bleed) * stage.u;
+                        width: ImgDlg.pw * stage.u;
+                        height: ImgDlg.ph * stage.u;
+                        source: ImgDlg.picture;
+                        image-fit: fill;
+                    }
+                    // the bleed is darker: four strips
+                    property <length> b: ImgDlg.bleed * stage.u;
+                    property <color> shade: #00000066;
+                    Rectangle { x: 0; y: 0; width: 100%; height: paper.b; background: paper.shade; }
+                    Rectangle { x: 0; y: parent.height - paper.b; width: 100%; height: paper.b; background: paper.shade; }
+                    Rectangle { x: 0; y: paper.b; width: paper.b; height: parent.height - 2 * paper.b; background: paper.shade; }
+                    Rectangle { x: parent.width - paper.b; y: paper.b; width: paper.b; height: parent.height - 2 * paper.b; background: paper.shade; }
+                    if ImgDlg.loading: Icon { source: @image-url("icons/loader-circle.svg"); width: 28px; height: 28px; tint: #85858c; }
+                }
+                Rectangle {
+                    x: stage.x0;
+                    y: stage.y0;
+                    width: ImgDlg.w * stage.u;
+                    height: ImgDlg.h * stage.u;
+                    border-width: 1.5px;
+                    border-color: #ff4fa3;
+                }
+                ta := TouchArea {
+                    mouse-cursor: !ImgDlg.movable ? default : self.pressed ? grabbing : grab;
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { ImgDlg.drag(true, 0, 0); }
+                    }
+                    moved => {
+                        if self.pressed && ImgDlg.movable {
+                            ImgDlg.drag(false, (self.mouse-x - self.pressed-x) / stage.u, (self.mouse-y - self.pressed-y) / stage.u);
+                        }
+                    }
+                }
+            }
+            Hint {
+                text: (ImgDlg.movable ? T.t("img_drag") + " " : "") + T.t(ImgDlg.bleed > 0 ? "img_legend_bleed" : "img_legend");
+                horizontal-alignment: center;
+                vertical-stretch: 0;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Button { text: T.t("img_turn"); icon: @image-url("icons/rotate-cw.svg"); clicked => { ImgDlg.turn(); } }
+                Button { text: T.t("img_center"); enabled: ImgDlg.movable; clicked => { ImgDlg.center(); } }
+                if ImgDlg.many: Button { text: T.t("img_remove"); clicked => { ImgDlg.remove(); } }
+                Button { text: T.t("img_add"); icon: @image-url("icons/plus.svg"); clicked => { ImgDlg.add(); } }
+            }
+            if ImgDlg.many: strip := Flickable {
+                height: 62px;
+                viewport-width: max(self.width, ImgDlg.items.length * 82px);
+                for it[i] in ImgDlg.items: Rectangle {
+                    x: (strip.viewport-width - ImgDlg.items.length * 82px) / 2 + i * 82px + 4px;
+                    y: 2px;
+                    width: 74px;
+                    height: 56px;
+                    border-radius: 6px;
+                    border-width: i == ImgDlg.current ? 2px : 1px;
+                    border-color: i == ImgDlg.current ? Theme.accent : Theme.border;
+                    background: Theme.control;
+                    Image { width: parent.width - 10px; height: parent.height - 10px; source: it.picture; image-fit: contain; }
+                    Rectangle {
+                        x: parent.width - 15px;
+                        y: 4px;
+                        width: 11px;
+                        height: 11px;
+                        border-radius: 5.5px;
+                        border-width: 1.5px;
+                        border-color: Theme.panel;
+                        background: root.tint(it.level);
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { ImgDlg.select(i); } }
+                }
+            }
+        }
+        VerticalLayout {
+            width: 340px;
+            spacing: 8px;
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    padding-right: 8px;
+                    ImgHead { text: T.t("img_size_title"); }
+                    grid := Rectangle {
+                        height: 2 * 46px + 6px;
+                        property <length> cw: (self.width - 12px) / 3;
+                        for s[i] in ImgDlg.sizes: ImgChoice {
+                            x: mod(i, 3) * (grid.cw + 6px);
+                            y: floor(i / 3) * 52px;
+                            width: grid.cw;
+                            height: 46px;
+                            name: s.name;
+                            text: s.text;
+                            on: s.on;
+                            clicked => { ImgDlg.size(i); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: T.t("img_own"); color: Theme.text-dim; font-size: Theme.font; vertical-alignment: center; }
+                        NumField { value: ImgDlg.w; minimum: 10; maximum: 1500; step: 1; edited(v) => { ImgDlg.own-size(v, ImgDlg.h); } }
+                        Text { text: "×"; color: Theme.text-dim; vertical-alignment: center; }
+                        NumField { value: ImgDlg.h; minimum: 10; maximum: 1500; step: 1; edited(v) => { ImgDlg.own-size(ImgDlg.w, v); } }
+                    }
+                    Rectangle { height: 4px; }
+                    ImgHead { text: T.t("img_fit_title"); }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ImgChoice { horizontal-stretch: 1; preferred-width: 10px; name: T.t("img_cover"); text: T.t("img_cover_sub"); on: ImgDlg.cover; clicked => { ImgDlg.fit(true, ImgDlg.bleed-on); } }
+                        ImgChoice { horizontal-stretch: 1; preferred-width: 10px; name: T.t("img_whole"); text: T.t("img_whole_sub"); on: !ImgDlg.cover; clicked => { ImgDlg.fit(false, ImgDlg.bleed-on); } }
+                    }
+                    if ImgDlg.cover: VerticalLayout {
+                        cb := CheckBox {
+                            text: T.t("img_bleed");
+                            checked: ImgDlg.bleed-on;
+                            toggled => { ImgDlg.fit(true, self.checked); }
+                        }
+                        Hint { text: T.t("img_bleed_sub"); }
+                    }
+                    Rectangle { height: 4px; }
+                    ImgHead { text: T.t("img_q_title"); }
+                    Rectangle {
+                        background: Theme.control;
+                        border-radius: 7px;
+                        clip: true;
+                        Rectangle { x: 0; width: 4px; background: root.tint(ImgDlg.level); }
+                        VerticalLayout {
+                            padding: 10px;
+                            padding-left: 14px;
+                            spacing: 4px;
+                            Text { text: ImgDlg.quality; color: Theme.text; font-size: Theme.font; font-weight: 600; wrap: word-wrap; }
+                            Text { text: ImgDlg.quality-text; color: Theme.text-dim; font-size: Theme.font; wrap: word-wrap; }
+                            if ImgDlg.smaller != "": HorizontalLayout {
+                                alignment: start;
+                                padding-top: 4px;
+                                Button { text: ImgDlg.smaller; clicked => { ImgDlg.make-smaller(); } }
+                            }
+                        }
+                    }
+                    if ImgDlg.hint != "": Hint { text: ImgDlg.hint; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: T.t("cancel"); clicked => { ImgDlg.cancel(); } }
+                Button {
+                    text: ImgDlg.busy ? T.t("img_busy") : T.t(ImgDlg.change ? "img_apply" : "img_go");
+                    primary: true;
+                    enabled: !ImgDlg.busy;
+                    clicked => { ImgDlg.done(); }
+                }
+            }
+        }
+    }
+}
+
 // The card of a question mark: a drawing that follows the slider. It never changes the job.
 export global HelpDlg {
     in-out property <bool> open;

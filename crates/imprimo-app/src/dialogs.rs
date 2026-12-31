@@ -311,6 +311,22 @@ pub fn open_pdf(title: &str, dir: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+const PICTURES: [&str; 6] = ["jpg", "JPG", "jpeg", "JPEG", "png", "PNG"];
+
+/// What a job can be made of: a PDF or a picture.
+pub fn open_source(title: &str, dir: &str) -> Option<String> {
+    let all: Vec<&str> = ["pdf", "PDF"].into_iter().chain(PICTURES).collect();
+    crate::dialogs::file(|d| d.set_title(title).set_directory(dir).add_filter("PDF, JPG, PNG", &all).pick_file()).map(|p| p.to_string_lossy().into_owned())
+}
+
+pub fn open_pictures(title: &str, dir: &str) -> Vec<String> {
+    crate::dialogs::file(|d| d.set_title(title).set_directory(dir).add_filter("JPG, PNG", &PICTURES).pick_files())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
+}
+
 pub fn open_pdfs(title: &str, dir: &str) -> Vec<String> {
     crate::dialogs::file(|d| d
         .set_title(title)
