@@ -8,7 +8,7 @@ use crate::settings::{Settings, SHEET_PRESETS};
 
 pub const FILE_FORMAT: &str = "imprimo-presets";
 pub const FILE_VERSION: i64 = 1;
-pub const NOT_SAVED: [&str; 1] = ["page_range"];
+pub const NOT_SAVED: [&str; 2] = ["page_range", "skip"];
 pub const SRA3: &str = "SRA3 (320 × 450)";
 
 #[derive(Debug, Clone, PartialEq)]

@@ -140,6 +140,10 @@ pub struct Plan {
     pub area_used: f64,
     pub pages: usize,
     pub signatures: Vec<usize>,
+    /// grid modes: every place of the front and of the back of a sheet, row by row, and the
+    /// ones left empty (the items are only on the others)
+    pub places: [Vec<Rect>; 2],
+    pub skipped: Vec<usize>,
 }
 
 impl Plan {
@@ -162,7 +166,8 @@ impl Plan {
             "tile" => tf("sum_tile", &[("c", &self.cols), ("r", &self.rows), ("pct", &fmt_g(s.tile_scale))]),
             "gang" => tf("sum_gang", &[("n", &self.gang.len()), ("N", &self.per_sheet)]),
             _ => {
-                let mut c = format!("{}x{}={}", self.cols, self.rows, self.per_sheet);
+                let less = if self.skipped.is_empty() { String::new() } else { format!("-{}", self.skipped.len()) };
+                let mut c = format!("{}x{}{less}={}", self.cols, self.rows, self.per_sheet);
                 if self.rot != 0 {
                     c += &format!(" rot {}", self.rot);
                 }
@@ -268,6 +273,33 @@ pub fn bleed_patches(info: &PageInfo, bleed: f64, method: &str) -> Vec<(Matrix, 
 
 pub const FLIP_BOOK: &str = "book";
 
+/// Front of the sheet → its back, as the sheet is turned over.
+fn back_matrix(s: &Settings, sw: f64, sh: f64) -> Matrix {
+    let mirror_x = (s.duplex_flip == "long") == (sw <= sh);
+    if mirror_x { [-1.0, 0.0, 0.0, 1.0, sw, 0.0] } else { [1.0, 0.0, 0.0, -1.0, 0.0, sh] }
+}
+
+/// `Settings::skip` → the places left empty in this layout (from 0), and whether it was made
+/// for another one.
+pub fn parse_skip(text: &str, cols: usize, rows: usize) -> (Vec<usize>, bool) {
+    let (grid, list) = text.split_once(':').unwrap_or(("", text));
+    let mut v: Vec<usize> = list.split([',', ';', ' ']).filter_map(|x| x.trim().parse::<usize>().ok()).filter(|k| (1..=cols * rows).contains(k)).map(|k| k - 1).collect();
+    if !grid.is_empty() && grid.trim() != format!("{cols}x{rows}") {
+        return (vec![], !v.is_empty() || !list.trim().is_empty());
+    }
+    v.sort();
+    v.dedup();
+    (v, false)
+}
+
+/// The other way round.
+pub fn skip_text(places: &[usize], cols: usize, rows: usize) -> String {
+    if places.is_empty() {
+        return String::new();
+    }
+    format!("{cols}x{rows}:{}", places.iter().map(|k| (k + 1).to_string()).collect::<Vec<_>>().join(","))
+}
+
 type Entry = (Cell, Option<usize>, Option<usize>);
 
 #[allow(clippy::too_many_arguments)]
@@ -283,9 +315,8 @@ fn sheet_sides(sheet_no: usize, entries: &[Entry], sw: f64, sh: f64, s: &Setting
     let cuts_y = uniq(rects.iter().flat_map(|r| [r[1], r[3]]), folds_y);
 
     let (mut front, mut back) = (vec![], vec![]);
-    let portrait = sw <= sh;
-    let mirror_x = (s.duplex_flip == "long") == portrait;
-    let m: Matrix = if mirror_x { [-1.0, 0.0, 0.0, 1.0, sw, 0.0] } else { [1.0, 0.0, 0.0, -1.0, 0.0, sh] };
+    let m = back_matrix(s, sw, sh);
+    let mirror_x = m[0] < 0.0;
 
     let mut creases = vec![];
     for (i, (cell, fp, bp)) in entries.iter().enumerate() {
@@ -427,7 +458,10 @@ pub fn build_plan(infos: &[PageInfo], s: &Settings, gang: Option<&[GangJob]>) ->
 }
 
 struct Grid {
-    n: usize,
+    n: usize, // places in use
+    places: [Vec<Rect>; 2],
+    skipped: Vec<usize>,
+    stale: bool,
     sw: f64,
     sh: f64,
     rot: i32,
@@ -438,6 +472,19 @@ struct Grid {
     gx: f64,
     gy: f64,
     m: f64,
+}
+
+impl Grid {
+    fn describe(self, plan: &mut Plan) {
+        plan.cap = self.cap;
+        plan.gutter = (self.gx, self.gy);
+        plan.margin = self.m;
+        plan.places = self.places;
+        plan.skipped = self.skipped;
+        if self.stale {
+            plan.warnings.push(t("warn_skip_layout"));
+        }
+    }
 }
 
 fn grid_geometry(w: f64, h: f64, s: &Settings) -> Result<Grid, ImposeError> {
@@ -510,7 +557,7 @@ fn grid_geometry(w: f64, h: f64, s: &Settings) -> Result<Grid, ImposeError> {
             )));
         }
     }
-    let (n, sw, sh, rot, cols, rows) = best.unwrap();
+    let (_, sw, sh, rot, cols, rows) = best.unwrap();
     let (cw, ch) = dims(rot);
     let block_w = cols as f64 * cw + (cols as f64 - 1.0) * gx;
     let block_h = rows as f64 * ch + (rows as f64 - 1.0) * gy;
@@ -522,7 +569,19 @@ fn grid_geometry(w: f64, h: f64, s: &Settings) -> Result<Grid, ImposeError> {
             cells.push(Cell::new(x0 + c as f64 * (cw + gx), ytop - (r as f64 + 1.0) * ch - r as f64 * gy, rot, w, h));
         }
     }
-    Ok(Grid { n, sw, sh, rot, cols, rows, cells, cap, gx, gy, m })
+    let m_back = back_matrix(s, sw, sh);
+    let front: Vec<Rect> = cells.iter().map(|c| c.rect()).collect();
+    let places = [front.clone(), front.iter().map(|r| map_rect(&m_back, r)).collect()];
+    let (skipped, stale) = parse_skip(&s.skip, cols, rows);
+    let mut k = 0;
+    cells.retain(|_| {
+        k += 1;
+        !skipped.contains(&(k - 1))
+    });
+    if cells.is_empty() {
+        return Err(ImposeError(t("err_skip_all")));
+    }
+    Ok(Grid { n: cells.len(), places, skipped, stale, sw, sh, rot, cols, rows, cells, cap, gx, gy, m })
 }
 
 /// Numbering is on and the mode can number its pieces.
@@ -586,9 +645,7 @@ fn plan_grid(pages: &[usize], w: f64, h: f64, s: &Settings, bleed: f64) -> Resul
         sides.extend(new);
     }
     let mut plan = Plan::new(g.sw, g.sh, sides, sheets.len(), n, w, h, g.cols, g.rows, g.rot);
-    plan.cap = g.cap;
-    plan.gutter = (g.gx, g.gy);
-    plan.margin = g.m;
+    g.describe(&mut plan);
     if s.mode == "cutstack" && items.len() % n != 0 {
         plan.warnings.push(tf("warn_cutstack", &[("n", &items.len()), ("N", &(n * sheets.len()))]));
     }
@@ -653,9 +710,7 @@ fn plan_gang(jobs: &[GangJob], w: f64, h: f64, s: &Settings, bleed: f64) -> Resu
         sides.extend(sheet_sides(sheet + 1, &entries, g.sw, g.sh, s, bleed, s.duplex, &s.back_orientation, &[], &[]));
     }
     let mut plan = Plan::new(g.sw, g.sh, sides, ss, g.n, w, h, g.cols, g.rows, g.rot);
-    plan.cap = g.cap;
-    plan.gutter = (g.gx, g.gy);
-    plan.margin = g.m;
+    g.describe(&mut plan);
     plan.gang = jobs.iter().zip(&alloc).map(|(j, k)| (j.name.clone(), j.qty, *k, k * ss)).collect();
     plan.gang_owner = owners;
     if s.duplex && jobs.iter().any(|j| j.pages.len() < 2) {
@@ -1032,6 +1087,38 @@ mod tests {
 
     /// The Crease tool draws creases from the settings: on both sides they must lie where the
     /// plan has them, however the sheet and the product are turned.
+    /// Places left empty: nothing is lost, the back is empty in the same place, the numbers go on.
+    #[test]
+    fn places_left_empty() {
+        let info = PageInfo::blank(mm(90.0), mm(50.0));
+        let base = Settings { mode: "cutstack".into(), duplex: true, orientation: "portrait".into(), rotation: "0".into(), numbering: true, num_count: 100, bleed: 3.0, ..Settings::default() };
+        let infos = vec![info; 2];
+        let full = build_plan(&infos, &base, None).unwrap();
+        let (c, r) = (full.cols, full.rows);
+        let s = Settings { skip: skip_text(&[0, 4], c, r), ..base.clone() };
+        assert_eq!(s.skip, format!("{c}x{r}:1,5"));
+        let p = build_plan(&infos, &s, None).unwrap();
+        assert_eq!((p.per_sheet, p.skipped.clone()), (c * r - 2, vec![0, 4]));
+        assert_eq!(p.n_sheets, 100usize.div_ceil(c * r - 2));
+        let mut got: Vec<usize> = p.sides.iter().filter(|sd| !sd.is_back).flat_map(|sd| sd.items.iter().filter_map(|it| it.no)).collect();
+        got.sort();
+        assert_eq!(got, (0..100).collect::<Vec<_>>());
+        for sd in &p.sides {
+            for k in [0, 4] {
+                let hole = p.places[sd.is_back as usize][k];
+                assert!(sd.items.iter().all(|it| (it.trim[0] - hole[0]).abs() > 1.0 || (it.trim[1] - hole[1]).abs() > 1.0));
+            }
+        }
+        // the neighbor bleeds into the empty place
+        let near = &p.sides[0].items[0]; // the 2nd place, right of the empty one
+        assert!((near.trim[0] - near.clip[0] - mm(3.0)).abs() < 0.01);
+        // another layout: all pieces and a warning
+        let o = build_plan(&infos, &Settings { skip: "1x1:1".into(), ..base.clone() }, None).unwrap();
+        assert!(o.skipped.is_empty() && o.per_sheet == c * r && o.warnings.len() > full.warnings.len());
+        let all: Vec<usize> = (0..c * r).collect();
+        assert!(build_plan(&infos, &Settings { skip: skip_text(&all, c, r), ..base }, None).is_err());
+    }
+
     #[test]
     fn creases_seen_from_both_sides() {
         let infos = vec![PageInfo::blank(mm(210.0), mm(100.0)); 2];

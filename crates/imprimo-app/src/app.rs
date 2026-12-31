@@ -32,6 +32,8 @@ mod job;
 pub mod extras;
 #[path = "ink.rs"]
 mod ink;
+#[path = "skip_tool.rs"]
+mod skip_tool;
 #[path = "crease_tool.rs"]
 mod crease_tool;
 #[path = "images.rs"]
@@ -147,6 +149,9 @@ pub struct App {
     ink_token: u64,
     /// the Crease tool: the crease being moved
     crease_drag: Option<crease_tool::Drag>,
+    /// places left empty (`Settings::skip`), and what a drag of the Skip tool sets them to
+    skip: String,
+    skip_drag: Option<bool>,
     image_files: Vec<PathBuf>,
     /// numbering was just switched on: select the first number when the sheet renders
     num_sel_first: bool,
@@ -268,6 +273,8 @@ impl App {
             ink: None,
             ink_token: 0,
             crease_drag: None,
+            skip: String::new(),
+            skip_drag: None,
             image_files: vec![],
             num_sel_first: false,
             ui: ui.as_weak(),
@@ -577,6 +584,7 @@ impl App {
             creep_mode: pick(&["shift", "scale"], f.creep_mode),
             blanks: pick(&["end", "before_back"], if mode == "signatures" { f.sig_blanks } else { f.blanks }),
             page_range: f.range.to_string(),
+            skip: self.skip.clone(),
             split_spreads: f.split,
             join: if f.join { f.join_n.clamp(0, 2) as i64 + 2 } else { 0 },
             join_dir: (if f.join_dir == 1 { "v" } else { "h" }).into(),
@@ -698,6 +706,7 @@ impl App {
         f.crease_pos = ss(if s.crease == "custom" { s.crease_pos.as_str() } else { "" });
         f.crease_marks = s.crease_marks;
         f.range = ss(s.page_range.as_str());
+        self.skip = s.skip.clone();
         f.split = s.split_spreads;
         f.join = imprimo_core::join::active(s);
         f.join_n = (s.join.clamp(2, 4) - 2) as i32;
@@ -726,6 +735,7 @@ impl App {
     fn load_settings(&mut self, ui: &AppWindow) {
         let mut s: Settings = self.store.get("settings").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         s.page_range.clear();
+        s.skip.clear();
         let key = self.store.str("sheet_key", SHEET_PRESETS[0].0);
         self.apply_settings(ui, &s, Some(&key));
     }
@@ -1202,6 +1212,7 @@ impl App {
         self.view.zoom = 1.0;
         let mut form = ui.get_form();
         form.range = ss("");
+        self.skip.clear(); // like the pages, it belongs to one job
         // numbers belong to one job: a new PDF starts without them (a project and a restored
         // tab bring their own settings; the fields' place and look are kept for next time)
         let numbering_off = form.numbering && !self.quiet_open && !self.loading;
@@ -1915,7 +1926,11 @@ impl App {
         let mode = MODES[ui.get_form().mode as usize];
         st.picker_label = ss(match &self.plan {
             Some(p) if mode != "booklet" && mode != "signatures" => {
-                let mut txt = strip_tags(&tf("layout_result", &[("c", &p.cols), ("r", &p.rows), ("n", &p.per_sheet)]));
+                let mut txt = strip_tags(&if p.skipped.is_empty() {
+                    tf("layout_result", &[("c", &p.cols), ("r", &p.rows), ("n", &p.per_sheet)])
+                } else {
+                    tf("layout_result_skip", &[("c", &p.cols), ("r", &p.rows), ("x", &p.skipped.len()), ("n", &p.per_sheet)])
+                });
                 if let Some((c, r)) = p.cap {
                     txt += &format!("\n{}", strip_tags(&tf("layout_cap", &[("c", &c), ("r", &r)])));
                 }
@@ -2559,6 +2574,7 @@ impl App {
         self.show_join_pick(ui);
         self.ink_follow(ui);
         self.show_creases(ui);
+        self.show_skipped(ui);
         self.token += 1;
         if self.overview {
             let n = frame.plan.sides.len();
@@ -2776,7 +2792,8 @@ impl App {
         let idx = ui.global::<crate::HotDlg>().get_preset();
         match self.job_at(idx) {
             Some(p) => (p.to_settings(), if p.builtin.is_empty() { p.name.clone() } else { t(&p.builtin) }),
-            None => (self.read_settings(ui), t("job_custom")),
+            // places left empty belong to the open job, not to the PDFs in the folder
+            None => (Settings { skip: String::new(), ..self.read_settings(ui) }, t("job_custom")),
         }
     }
 
@@ -2872,6 +2889,7 @@ impl App {
             s.sheet_h = *h;
             s.fit_sheet = false;
             s.orientation = "auto".into();
+            s.skip.clear();
             s.cols = 0;
             s.rows = 0;
             let (per, sheets, usage) = match build_plan(&infos, &s, None) {

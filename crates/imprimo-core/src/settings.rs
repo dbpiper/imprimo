@@ -72,6 +72,9 @@ pub struct Settings {
     pub creep_mode: String,
     pub blanks: String, // end | before_back
     pub page_range: String,
+    /// Places on the sheet left empty: "3x8:1,5" = the 1st and 5th place of a layout 3 across
+    /// × 8 down, row by row (in another layout nothing is left out); "1,5" = in any layout.
+    pub skip: String,
     pub split_spreads: bool,
     /// Pages joined into one product before imposing (a folder made of panels): 0 = off,
     /// 2 – 4 panels, side by side ("h") or under each other ("v"), in this order
@@ -351,6 +354,7 @@ impl Default for Settings {
             creep_mode: "shift".into(),
             blanks: "end".into(),
             page_range: String::new(),
+            skip: String::new(),
             split_spreads: true,
             join: 0,
             join_dir: "h".into(),

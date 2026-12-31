@@ -171,6 +171,7 @@ fn tool_cursor(ui: &AppWindow, alt: bool) {
         } else {
             match ui.get_tool() {
                 1 => CursorIcon::Default,
+                6 => CursorIcon::Pointer,
                 2 | 4 | 5 => CursorIcon::Crosshair,
                 3 if alt => CursorIcon::ZoomOut,
                 3 => CursorIcon::ZoomIn,
@@ -565,7 +566,10 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_view_measure, |ui, a, kind: i32, x: f32, y: f32, lock: bool| a.measure(&ui, kind, x as f64, y as f64, lock));
     on!(on_view_ink, |ui, a, x: f32, y: f32| a.ink_at(&ui, x as f64, y as f64));
     on!(on_view_crease, |ui, a, k: i32, x: f32, y: f32| a.crease_pointer(&ui, k, x as f64, y as f64));
+    on!(on_view_skip, |ui, a, k: i32, x: f32, y: f32| a.skip_pointer(&ui, k, x as f64, y as f64));
+    on!(on_skip_none, |ui, a| a.skip_none(&ui));
     on!(on_crease_op, |ui, a, op: i32| a.crease_op(&ui, op));
+    on!(on_skip_tool_changed, |ui, a| a.show_skipped(&ui));
     on!(on_crease_tool_changed, |ui, a| a.render_current(&ui));
     on!(on_ink_clear, |ui, a| a.ink_clear(&ui));
     on!(on_dock_changed, |ui, a, left: bool| {
@@ -1117,7 +1121,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 use winit::keyboard::{Key, NamedKey};
                 let tool_key = match &event.logical_key {
                     Key::Named(NamedKey::Space) => true,
-                    Key::Character(c) => matches!(c.as_str(), "v" | "V" | "h" | "H" | "m" | "M" | "z" | "Z" | "i" | "I" | "b" | "B"),
+                    Key::Character(c) => matches!(c.as_str(), "v" | "V" | "h" | "H" | "m" | "M" | "z" | "Z" | "i" | "I" | "b" | "B" | "x" | "X"),
                     _ => false,
                 };
                 if tool_key && in_view(cursor.get()).is_some() {
@@ -1484,6 +1488,33 @@ fn main() -> Result<(), slint::PlatformError> {
                             if v.get(4) == Some(&1.0) {
                                 a.crease_pointer(&ui, 2, v[2] * w, v[3] * h);
                             }
+                        }
+                    });
+                }
+                // IMPRIMO_DEBUG_SKIP=x1,y1;… (parts of the view): clicks of the Skip tool
+                "skip" | "skip-cut" | "skip-back" => {
+                    let env = std::env::var("IMPRIMO_DEBUG_SKIP").unwrap_or_default();
+                    ui.set_tool(6);
+                    let (w, h) = (ui.get_view_w() as f64, ui.get_view_h() as f64);
+                    with_app(|a| {
+                        for d in env.split(';') {
+                            let v: Vec<f64> = d.split(',').filter_map(|x| x.parse().ok()).collect();
+                            if let [x, y] = v[..] {
+                                a.skip_pointer(&ui, 0, x * w, y * h);
+                                a.skip_pointer(&ui, 2, 0.0, 0.0);
+                            }
+                        }
+                        a.show_skipped(&ui);
+                        if which == "skip-back" {
+                            let mut f = ui.get_form();
+                            f.duplex = true;
+                            ui.set_form(f);
+                            a.refresh(&ui);
+                            a.side_face(&ui, true);
+                        }
+                        if which == "skip-cut" {
+                            a.refresh(&ui);
+                            a.show_cut_plan(&ui);
                         }
                     });
                 }

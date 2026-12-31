@@ -63,6 +63,8 @@ pub struct CutPlan {
     pub cuts: Vec<Cut>,
     /// the strips may be piled up before the columns (the order of the pieces is the same)
     pub pile: bool,
+    /// places without a piece: (column, row)
+    pub holes: Vec<(usize, usize)>,
 }
 
 /// Modes whose sheet is cut into single pieces.
@@ -91,8 +93,18 @@ pub fn cut_plan(p: &Plan, s: &Settings) -> Option<CutPlan> {
         return None;
     }
     // stacks in order and jobs side by side would get mixed in a pile of strips
-    let pile = matches!(s.mode.as_str(), "repeat" | "sequential") && !numbered(s);
-    let mut out = CutPlan { sheet: (w, h), xs: xs.clone(), ys: ys.clone(), cuts: vec![], pile };
+    let mut holes = vec![];
+    for (r, y) in ys.iter().enumerate() {
+        for (c, x) in xs.iter().enumerate() {
+            let at = |i: &crate::plan::Item| (to_mm(i.trim[0]) - x.0).abs() < EPS && (h - to_mm(i.trim[3]) - y.0).abs() < EPS;
+            if !side.items.iter().any(at) {
+                holes.push((c, r));
+            }
+        }
+    }
+    // … and so would empty paper with the pieces
+    let pile = matches!(s.mode.as_str(), "repeat" | "sequential") && !numbered(s) && holes.is_empty();
+    let mut out = CutPlan { sheet: (w, h), xs: xs.clone(), ys: ys.clone(), cuts: vec![], pile, holes };
     let mut a = [0.0, 0.0, w, h];
     let mut at: Option<Edge> = None;
     let mut fresh = [false; 4]; // cut edges: top, right, bottom, left
@@ -213,8 +225,9 @@ impl Cut {
 impl CutPlan {
     /// "3 piles of 168" (sheets = the print run)
     pub fn result_text(&self, sheets: usize) -> String {
-        let (piles, each) = if self.pile { (self.xs.len(), self.ys.len() * sheets) } else { (self.xs.len() * self.ys.len(), sheets) };
-        tf("cut_result", &[("n", &piles), ("k", &each)])
+        let (piles, each) = if self.pile { (self.xs.len(), self.ys.len() * sheets) } else { (self.xs.len() * self.ys.len() - self.holes.len(), sheets) };
+        let text = tf("cut_result", &[("n", &piles), ("k", &each)]);
+        if self.holes.is_empty() { text } else { format!("{text} · {}", tf("cut_empty", &[("n", &self.holes.len())])) }
     }
 
     /// The knife is set this often: a cut repeated for every strip counts once.
@@ -253,9 +266,9 @@ impl CutPlan {
         b += &rect([0.0, 0.0, tw, oy], "fill=\"#5a5a66\"");
         b += &format!("<g transform=\"translate({ox:.2} {oy:.2})\">");
         b += &rect([0.0, 0.0, vw, vh], &format!("fill=\"#fdfdfe\" stroke=\"#a9a9b6\" stroke-width=\"{:.2}\"", 0.25 * u));
-        for (ya, yb) in &self.ys {
-            for (xa, xb) in &self.xs {
-                if *xa < x0 - EPS || *ya < y0 - EPS || *xb > x1 + EPS || *yb > y1 + EPS {
+        for (row, (ya, yb)) in self.ys.iter().enumerate() {
+            for (col, (xa, xb)) in self.xs.iter().enumerate() {
+                if self.holes.contains(&(col, row)) || *xa < x0 - EPS || *ya < y0 - EPS || *xb > x1 + EPS || *yb > y1 + EPS {
                     continue;
                 }
                 b += &rect(map([*xa, *ya, *xb, *yb]), &format!("fill=\"#d9d8ff\" stroke=\"#8f8dff\" stroke-width=\"{:.2}\"", 0.25 * u));
@@ -315,8 +328,11 @@ impl CutPlan {
         let (gx, gy) = ((pw - gw) / 2.0, y - 26.0 - gh);
         ops.push(format!("0.5 w {} {} {} {} re S", n(gx), n(gy), n(gw), n(gh)));
         ops.push("0 0 0 0.1 k".into());
-        for (ya, yb) in &self.ys {
-            for (xa, xb) in &self.xs {
+        for (row, (ya, yb)) in self.ys.iter().enumerate() {
+            for (col, (xa, xb)) in self.xs.iter().enumerate() {
+                if self.holes.contains(&(col, row)) {
+                    continue;
+                }
                 ops.push(format!("{} {} {} {} re f", n(gx + xa * k), n(gy + gh - yb * k), n((xb - xa) * k), n((yb - ya) * k)));
             }
         }
@@ -462,6 +478,22 @@ mod tests {
         let s = plan("cutstack", 0.0);
         check(&s);
         assert!(!s.pile && s.cuts.iter().any(|q| q.strips == Some(false)));
+    }
+
+    #[test]
+    fn empty_places_are_not_piled_up() {
+        let mut s = Settings { mode: "repeat".into(), margin: 5.0, bleed: 0.0, orientation: "portrait".into(), ..Default::default() };
+        let info = PageInfo::blank(mm(90.0), mm(50.0));
+        let full = build_plan(&[info.clone()], &s, None).unwrap();
+        s.skip = crate::plan::skip_text(&[1], full.cols, full.rows);
+        let c = cut_plan(&build_plan(&[info.clone()], &s, None).unwrap(), &s).unwrap();
+        check(&c);
+        assert!(!c.pile && c.holes == [(1, 0)]);
+        // a whole row left out comes off as waste
+        s.skip = crate::plan::skip_text(&(full.cols..2 * full.cols).collect::<Vec<_>>(), full.cols, full.rows);
+        let c = cut_plan(&build_plan(&[info], &s, None).unwrap(), &s).unwrap();
+        check(&c);
+        assert!(c.pile && c.holes.is_empty() && c.ys.len() == full.rows - 1 && c.cuts.iter().any(|q| q.what == What::Gap));
     }
 
     #[test]

@@ -779,7 +779,7 @@ export component AppWindow inherits Window {
     callback level-chosen(bool);
     in property <[NumFieldUi]> num-fields;
     in-out property <int> num-place-index: -1;
-    in-out property <int> tool: 0;          // 0 hand, 1 pointer, 2 measure, 3 zoom, 4 color, 5 crease
+    in-out property <int> tool: 0;          // 0 hand, 1 pointer, 2 measure, 3 zoom, 4 color, 5 crease, 6 skip
     // the floating tools panel
     in-out property <bool> dock-left;
     callback dock-changed(bool);
@@ -796,13 +796,25 @@ export component AppWindow inherits Window {
         { icon: @image-url("icons/ruler.svg"), tip: "tool_measure", tool: 2, gap: true },
         { icon: @image-url("icons/pipette.svg"), tip: "tool_color", tool: 4, gap: false },
         { icon: @image-url("icons/crease.svg"), tip: "tool_crease", tool: 5, gap: false },
+        { icon: @image-url("icons/skip.svg"), tip: "tool_skip", tool: 6, gap: false },
     ];
     property <string> dock-hint: root.tool == 4 ? (root.ink-on ? root.ink-text : T.t("hint_color"))
         : root.tool == 5 ? (!root.crease-can ? T.t("crease_not_here") : root.crease-text != "" ? root.crease-text : T.t("hint_crease"))
+        : root.tool == 6 ? (!root.skip-can ? T.t("skip_not_here") : root.skip-text != "" ? root.skip-text : T.t("hint_skip"))
         : root.tool == 2 ? (root.measure-on ? "" : T.t("hint_measure"))
         : !root.tool-hint ? "" : root.tool == 0 ? T.t("hint_hand") : root.tool == 1 ? T.t("hint_pointer") : T.t("hint_zoom");
     // the Color tool: the clicked place and its inks
     in-out property <bool> ink-on;
+    // the Skip tool: the places left empty
+    in property <[Box4]> skip-boxes;
+    in property <string> skip-text;
+    in property <bool> skip-can;
+    in property <bool> skip-any;
+    callback view-skip(int, length, length);
+    callback skip-none();
+    callback skip-tool-changed();
+    property <bool> skip-tool: root.tool == 6;
+    changed skip-tool => { root.skip-tool-changed(); }
     // the Crease tool: lines over all pieces, positions, 0 crosshair / 1 ↔ / 2 ↕
     in property <[CreaseLine]> crease-lines;
     in property <string> crease-text;
@@ -1096,6 +1108,7 @@ export component AppWindow inherits Window {
             if e.text == "z" || e.text == "Z" { root.tool = 3; return accept; }
             if e.text == "i" || e.text == "I" { root.tool = 4; return accept; }
             if e.text == "b" || e.text == "B" { root.tool = 5; return accept; }
+            if e.text == "x" || e.text == "X" { root.tool = 6; return accept; }
             if e.text == " " { root.space-hand = true; return accept; }
             if e.text == Key.LeftArrow { root.step(-1); return accept; }
             if e.text == Key.RightArrow { root.step(1); return accept; }
@@ -2116,6 +2129,22 @@ export component AppWindow inherits Window {
                             border-width: 1px;
                             border-color: Theme.accent;
                         }
+                        // Skip tool: the places left empty
+                        for b in (root.overview-mode || root.tool != 6) ? [] : root.skip-boxes: Rectangle {
+                            x: b.x;
+                            y: b.y;
+                            width: b.w;
+                            height: b.h;
+                            background: #ffffffe0;
+                            border-width: 1.5px;
+                            border-color: #9a9aa8;
+                            Icon {
+                                width: min(28px, min(parent.width, parent.height) * 0.5);
+                                height: self.width;
+                                source: @image-url("icons/x.svg");
+                                tint: #77778a;
+                            }
+                        }
                         // Crease tool: the creases of all pieces, the held one in the accent color
                         for c in (root.overview-mode || root.tool != 5) ? [] : root.crease-lines: Rectangle {
                             property <length> t: c.held ? 3px : 2px;
@@ -2189,13 +2218,14 @@ export component AppWindow inherits Window {
                                     : root.num-cursor >= 6 ? (root.native-turn-cursor ? default
                                         : MouseCursor.custom([@image-url("icons/cursor-rotate-0.svg"), @image-url("icons/cursor-rotate-1.svg"), @image-url("icons/cursor-rotate-2.svg"), @image-url("icons/cursor-rotate-3.svg"), @image-url("icons/cursor-rotate-4.svg"), @image-url("icons/cursor-rotate-5.svg"), @image-url("icons/cursor-rotate-6.svg"), @image-url("icons/cursor-rotate-7.svg")][root.num-cursor - 6], 12, 12))
                                     : root.num-cursor == 5 || self.pressed ? move : default)
+                                : root.tool == 6 ? pointer
                                 : root.tool == 5 ? (root.crease-cursor == 1 ? ew-resize : root.crease-cursor == 2 ? ns-resize : crosshair)
                                 : root.tool == 2 || root.tool == 4 ? crosshair
                                 : root.tool == 3 ? default
                                 : self.pressed ? grabbing : grab;
                             // the Measure tool measures (Shift locks the angle); the Zoom tool zooms (Alt = out,
                             // drag = to the area); a plain press elsewhere clears the measurement
-                            property <int> mode;   // 0 normal, 1 measuring, 2 zooming, 3 reading a color, 4 creasing
+                            property <int> mode;   // 0 normal, 1 measuring, 2 zooming, 3 reading a color, 4 creasing, 5 skipping
                             property <bool> shift-held;   // Shift at the last pointer event (moving a number on one axis)
                             pointer-event(e) => {
                                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -2212,6 +2242,9 @@ export component AppWindow inherits Window {
                                     } else if root.tool == 5 && !root.space-hand {
                                         self.mode = 4;
                                         root.view-crease(0, self.mouse-x, self.mouse-y);
+                                    } else if root.tool == 6 && !root.space-hand {
+                                        self.mode = 5;
+                                        root.view-skip(0, self.mouse-x, self.mouse-y);
                                     } else {
                                         self.mode = 0;
                                         if root.measure-on { root.view-measure(3, 0, 0, false); }
@@ -2225,6 +2258,8 @@ export component AppWindow inherits Window {
                                         root.view-zoom-tool(2, self.mouse-x, self.mouse-y, e.modifiers.alt);
                                     } else if self.mode == 4 {
                                         root.view-crease(2, self.mouse-x, self.mouse-y);
+                                    } else if self.mode == 5 {
+                                        root.view-skip(2, 0, 0);
                                     } else if self.mode == 0 {
                                         root.view-pointer(2, self.mouse-x, self.mouse-y, e.modifiers.shift);
                                     }
@@ -2232,6 +2267,7 @@ export component AppWindow inherits Window {
                                 } else if e.kind == PointerEventKind.cancel {
                                     root.sheet-drag = false;
                                     if self.mode == 4 { root.view-crease(3, 0, 0); self.mode = 0; }
+                                    if self.mode == 5 { root.view-skip(2, 0, 0); self.mode = 0; }
                                 } else if e.kind == PointerEventKind.move && self.mode == 1 {
                                     root.view-measure(1, self.mouse-x, self.mouse-y, e.modifiers.shift);
                                 }
@@ -2242,6 +2278,7 @@ export component AppWindow inherits Window {
                                     if abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 6px { root.sheet-drag = true; }
                                     if self.mode == 1 { }
                                     else if self.mode == 3 { root.view-ink(self.mouse-x, self.mouse-y); }
+                                    else if self.mode == 5 { root.view-skip(1, self.mouse-x, self.mouse-y); }
                                     else if self.mode == 4 { root.view-crease(1, self.mouse-x, self.mouse-y); }
                                     else if self.mode == 2 { root.view-zoom-tool(1, self.mouse-x, self.mouse-y, false); }
                                     else { root.view-pointer(1, self.mouse-x, self.mouse-y, self.shift-held); }
@@ -2350,8 +2387,13 @@ export component AppWindow inherits Window {
                                     text: root.dock-hint;
                                     color: Theme.text;
                                     font-size: Theme.font;
-                                    font-weight: (root.tool == 4 && root.ink-known) || (root.tool == 5 && root.crease-text != "" && root.crease-can) ? 600 : 400;
+                                    font-weight: (root.tool == 4 && root.ink-known) || (root.tool == 5 && root.crease-text != "" && root.crease-can) || (root.tool == 6 && root.skip-text != "" && root.skip-can) ? 600 : 400;
                                     vertical-alignment: center;
+                                }
+                                if root.tool == 6 && root.skip-can && root.skip-any: HorizontalLayout {
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    Button { text: T.t("skip_back"); clicked => { root.skip-none(); } }
                                 }
                                 if root.tool == 5 && root.crease-can: HorizontalLayout {
                                     spacing: 7px;
