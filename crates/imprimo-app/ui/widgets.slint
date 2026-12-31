@@ -73,8 +73,10 @@ export global Tip {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> y;
+    in-out property <bool> up;      // above y (the floating tools)
     in-out property <bool> right;   // x is the left edge (tools panel), not the center
     public function hover(on: bool, t: string, x: length, y: length) {
+        self.up = false;
         self.hover-at(on, t, x, y, false);
     }
     public function hover-at(on: bool, t: string, x: length, y: length, right: bool) {
@@ -457,31 +459,61 @@ export component ToolGroup inherits VerticalLayout {
 }
 
 // A tool in the vertical tools panel: icon, tooltip to the right.
-export component ToolBoxButton inherits Rectangle {
+export struct DockTool {
+    icon: image,
+    tip: string,
+    tool: int,
+    gap: bool,       // a line before it
+}
+
+// A button of the floating tools panel; `side`: the panel stands at the left.
+export component DockButton inherits Rectangle {
     in property <image> icon;
+    in property <string> label;
     in property <bool> checked;
-    in property <bool> enabled: true;
+    in property <bool> side;
+    in property <bool> gap;
     in property <string> tip;
     callback clicked();
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
-    background: root.checked ? Theme.selected : ta.has-hover && root.enabled ? Theme.control-hover : transparent;
-    Icon {
-        width: 18px;
-        height: 18px;
-        source: root.icon;
-        tint: !root.enabled ? Theme.text-faint : root.checked ? Theme.selected-text : Theme.text-dim;
+    property <length> before: root.gap ? 9px : 0px;
+    property <length> bw: root.label != "" ? 48px : 32px;
+    width: root.bw + (root.side ? 0px : root.before);
+    height: 32px + (root.side ? root.before : 0px);
+    if root.gap: Rectangle {
+        x: root.side ? 5px : 3px;
+        y: root.side ? 3px : 5px;
+        width: root.side ? root.width - 10px : 1px;
+        height: root.side ? 1px : root.height - 10px;
+        background: Theme.text-faint.with-alpha(0.45);
     }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => {
-            Tip.hover-at(false, root.tip, 0, 0, true);
-            root.clicked();
+    b := Rectangle {
+        x: root.width - self.width;
+        y: root.height - self.height;
+        width: root.bw;
+        height: 32px;
+        border-radius: 7px;
+        background: root.checked ? Theme.accent : ta.has-hover ? Theme.control-hover : transparent;
+        if root.label == "": Icon {
+            width: 18px;
+            height: 18px;
+            source: root.icon;
+            tint: root.checked ? white : Theme.text;
         }
-        changed has-hover => {
-            Tip.hover-at(self.has-hover, root.tip, root.absolute-position.x + root.width + 8px, root.absolute-position.y + 4px, true);
+        if root.label != "": Text {
+            text: root.label;
+            color: Theme.text-dim;
+            font-size: Theme.font;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Tip.hover-at(false, root.tip, 0, 0, true);
+                root.clicked();
+            }
+            changed has-hover => {
+                Tip.up = self.has-hover && !root.side;
+                Tip.hover-at(self.has-hover, root.tip, b.absolute-position.x + (root.side ? b.width + 10px : b.width / 2), b.absolute-position.y + (root.side ? 4px : -10px), root.side);
+            }
         }
     }
 }

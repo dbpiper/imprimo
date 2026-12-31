@@ -1,7 +1,7 @@
 // Imprimo main window: panel with the steps on the left, preview on the right.
 
 import { Palette } from "std-widgets.slint";
-import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, ToolBoxButton, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem, Spot, Help, HelpMark } from "widgets.slint";
+import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, DockButton, DockTool, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem, Spot, Help, HelpMark } from "widgets.slint";
 import { StartScreen, FixItem } from "start.slint";
 
 import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, CutDlg, CutPanel, CutRow, ImgDlg, ImgPanel, ImgItem, ImgSize, HelpDlg, HelpPanel, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
@@ -770,7 +770,48 @@ export component AppWindow inherits Window {
     callback level-chosen(bool);
     in property <[NumFieldUi]> num-fields;
     in-out property <int> num-place-index: -1;
-    in-out property <int> tool: 0;          // 0 hand, 1 pointer
+    in-out property <int> tool: 0;          // 0 hand, 1 pointer, 2 measure, 3 zoom, 4 color
+    // the floating tools panel
+    in-out property <bool> dock-left;
+    callback dock-changed(bool);
+    property <bool> sheet-drag;             // the mouse drags over the sheet
+    property <bool> tool-hint;              // what the picked tool does, for a moment
+    out property <length> dock-x: dock.visible ? dock.absolute-position.x : -1000px;
+    out property <length> dock-y: dock.absolute-position.y;
+    out property <length> dock-w: dock.width;
+    out property <length> dock-h: dock.height;
+    property <[DockTool]> dock-tools: [
+        { icon: @image-url("icons/mouse-pointer-2.svg"), tip: "tool_pointer", tool: 1, gap: false },
+        { icon: @image-url("icons/hand.svg"), tip: "tool_hand", tool: 0, gap: false },
+        { icon: @image-url("icons/zoom-in.svg"), tip: "tool_zoom", tool: 3, gap: false },
+        { icon: @image-url("icons/ruler.svg"), tip: "tool_measure", tool: 2, gap: true },
+        { icon: @image-url("icons/pipette.svg"), tip: "tool_color", tool: 4, gap: false },
+    ];
+    property <string> dock-hint: root.tool == 4 ? (root.ink-on ? root.ink-text : T.t("hint_color"))
+        : root.tool == 2 ? (root.measure-on ? "" : T.t("hint_measure"))
+        : !root.tool-hint ? "" : root.tool == 0 ? T.t("hint_hand") : root.tool == 1 ? T.t("hint_pointer") : T.t("hint_zoom");
+    // the Color tool: the clicked place and its inks
+    in-out property <bool> ink-on;
+    in property <bool> ink-known;
+    in property <color> ink-color;
+    in property <string> ink-text;
+    in property <string> ink-note;
+    in property <length> ink-x;
+    in property <length> ink-y;
+    callback view-ink(length, length);
+    callback ink-clear();
+    changed tool => {
+        if root.tool != 4 && root.ink-on { root.ink-clear(); }
+    }
+    function move-dock(left: bool) {
+        root.dock-left = left;
+        root.dock-changed(left);
+    }
+    Timer {
+        interval: 4s;
+        running: root.tool-hint;
+        triggered => { root.tool-hint = false; }
+    }
     callback numbering-on();                // the user switched numbering on
     in-out property <bool> sep-mode;        // separations preview (MuPDF)
     in property <[SepRow]> sep-rows;
@@ -1025,11 +1066,13 @@ export component AppWindow inherits Window {
             }
             if e.text == Key.Escape && WinMenu.open >= 0 { WinMenu.open = -1; return accept; }
             if e.text == Key.Escape && root.num-place-index >= 0 { root.num-place-index = -1; return accept; }
+            if e.text == Key.Escape && root.ink-on { root.ink-clear(); return accept; }
             if e.text == Key.Escape && root.measure-on { root.view-measure(3, 0, 0, false); return accept; }
             if e.text == "v" || e.text == "V" { root.tool = 1; return accept; }
             if e.text == "h" || e.text == "H" { root.tool = 0; return accept; }
             if e.text == "m" || e.text == "M" { root.tool = 2; return accept; }
             if e.text == "z" || e.text == "Z" { root.tool = 3; return accept; }
+            if e.text == "i" || e.text == "I" { root.tool = 4; return accept; }
             if e.text == " " { root.space-hand = true; return accept; }
             if e.text == Key.LeftArrow { root.step(-1); return accept; }
             if e.text == Key.RightArrow { root.step(1); return accept; }
@@ -1861,37 +1904,6 @@ export component AppWindow inherits Window {
                 }
                 HorizontalLayout {
                     vertical-stretch: 1;
-                    // ------------------------------------------------------------ tools
-                    // what the mouse does on the sheet (like the tools panel in Affinity / Adobe)
-                    toolbox := Rectangle {
-                        width: 44px;
-                        background: Theme.panel;
-                        VerticalLayout {
-                            padding-top: 8px;
-                            spacing: 4px;
-                            alignment: start;
-                            for tb[i] in [
-                                { icon: @image-url("icons/mouse-pointer-2.svg"), tip: T.t("tool_pointer"), tool: 1 },
-                                { icon: @image-url("icons/hand.svg"), tip: T.t("tool_hand"), tool: 0 },
-                                { icon: @image-url("icons/ruler.svg"), tip: T.t("tool_measure"), tool: 2 },
-                                { icon: @image-url("icons/zoom-in.svg"), tip: T.t("tool_zoom"), tool: 3 },
-                            ]: HorizontalLayout {
-                                alignment: center;
-                                ToolBoxButton {
-                                    icon: tb.icon;
-                                    tip: tb.tip;
-                                    checked: root.space-hand ? tb.tool == 0 : root.tool == tb.tool;
-                                    enabled: !root.overview-mode;
-                                    clicked => { root.tool = tb.tool; }
-                                }
-                            }
-                        }
-                        Rectangle {
-                            x: parent.width - 1px;
-                            width: 1px;
-                            background: Theme.divider;
-                        }
-                    }
                     // vertical ruler
                     if !root.overview-mode: Rectangle {
                         width: 20px;
@@ -2081,6 +2093,25 @@ export component AppWindow inherits Window {
                             border-width: 1px;
                             border-color: Theme.accent;
                         }
+                        // Color tool: the place that was read
+                        if !root.overview-mode && root.ink-on: Rectangle {
+                            x: root.ink-x - 9px;
+                            y: root.ink-y - 9px;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            border-width: 4px;
+                            border-color: white;
+                            Rectangle {
+                                x: 1px;
+                                y: 1px;
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 8px;
+                                border-width: 2px;
+                                border-color: #111111;
+                            }
+                        }
                         // measuring line
                         if !root.overview-mode && root.measure-on: Path {
                             x: 0;
@@ -2126,12 +2157,12 @@ export component AppWindow inherits Window {
                                     : root.num-cursor >= 6 ? (root.native-turn-cursor ? default
                                         : MouseCursor.custom([@image-url("icons/cursor-rotate-0.svg"), @image-url("icons/cursor-rotate-1.svg"), @image-url("icons/cursor-rotate-2.svg"), @image-url("icons/cursor-rotate-3.svg"), @image-url("icons/cursor-rotate-4.svg"), @image-url("icons/cursor-rotate-5.svg"), @image-url("icons/cursor-rotate-6.svg"), @image-url("icons/cursor-rotate-7.svg")][root.num-cursor - 6], 12, 12))
                                     : root.num-cursor == 5 || self.pressed ? move : default)
-                                : root.tool == 2 ? crosshair
+                                : root.tool == 2 || root.tool == 4 ? crosshair
                                 : root.tool == 3 ? default
                                 : self.pressed ? grabbing : grab;
                             // the Measure tool measures (Shift locks the angle); the Zoom tool zooms (Alt = out,
                             // drag = to the area); a plain press elsewhere clears the measurement
-                            property <int> mode;   // 0 normal, 1 measuring, 2 zooming
+                            property <int> mode;   // 0 normal, 1 measuring, 2 zooming, 3 reading a color
                             property <bool> shift-held;   // Shift at the last pointer event (moving a number on one axis)
                             pointer-event(e) => {
                                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -2142,20 +2173,26 @@ export component AppWindow inherits Window {
                                     } else if root.tool == 3 && !root.space-hand {
                                         self.mode = 2;
                                         root.view-zoom-tool(0, self.mouse-x, self.mouse-y, e.modifiers.alt);
+                                    } else if root.tool == 4 && !root.space-hand {
+                                        self.mode = 3;
+                                        root.view-ink(self.mouse-x, self.mouse-y);
                                     } else {
                                         self.mode = 0;
                                         if root.measure-on { root.view-measure(3, 0, 0, false); }
                                         root.view-pointer(0, self.mouse-x, self.mouse-y, e.modifiers.shift);
                                     }
                                 } else if e.kind == PointerEventKind.up {
+                                    root.sheet-drag = false;
                                     if self.mode == 1 {
                                         root.view-measure(2, self.mouse-x, self.mouse-y, e.modifiers.shift);
                                     } else if self.mode == 2 {
                                         root.view-zoom-tool(2, self.mouse-x, self.mouse-y, e.modifiers.alt);
-                                    } else {
+                                    } else if self.mode == 0 {
                                         root.view-pointer(2, self.mouse-x, self.mouse-y, e.modifiers.shift);
                                     }
                                     self.mode = 0;
+                                } else if e.kind == PointerEventKind.cancel {
+                                    root.sheet-drag = false;
                                 } else if e.kind == PointerEventKind.move && self.mode == 1 {
                                     root.view-measure(1, self.mouse-x, self.mouse-y, e.modifiers.shift);
                                 }
@@ -2163,7 +2200,9 @@ export component AppWindow inherits Window {
                             }
                             moved => {
                                 if self.pressed {
+                                    if abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 6px { root.sheet-drag = true; }
                                     if self.mode == 1 { }
+                                    else if self.mode == 3 { root.view-ink(self.mouse-x, self.mouse-y); }
                                     else if self.mode == 2 { root.view-zoom-tool(1, self.mouse-x, self.mouse-y, false); }
                                     else { root.view-pointer(1, self.mouse-x, self.mouse-y, self.shift-held); }
                                 }
@@ -2235,6 +2274,93 @@ export component AppWindow inherits Window {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                                 width: parent.width - 80px;
+                            }
+                        }
+                        // ------------------------------------------------------------ tools
+                        // what the mouse does on the sheet, floating over it; while the sheet is
+                        // dragged the panel fades and the drag goes on under it
+                        if dock.visible && root.dock-hint != "": Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: root.dock-left ? parent.height - self.height - 14px : dock.y - self.height - 8px;
+                            width: dhint.preferred-width;
+                            height: 34px;
+                            border-radius: 9px;
+                            background: Theme.panel.with-alpha(0.94);
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            drop-shadow-blur: 14px;
+                            drop-shadow-color: Theme.shadow;
+                            dhint := HorizontalLayout {
+                                padding-left: 11px;
+                                padding-right: 12px;
+                                spacing: 9px;
+                                if root.tool == 4 && root.ink-on && root.ink-known: VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 20px;
+                                        height: 20px;
+                                        border-radius: 5px;
+                                        border-width: 1px;
+                                        border-color: Theme.text-faint;
+                                        background: root.ink-color;
+                                    }
+                                }
+                                Text {
+                                    text: root.dock-hint;
+                                    color: Theme.text;
+                                    font-size: Theme.font;
+                                    font-weight: root.tool == 4 && root.ink-known ? 600 : 400;
+                                    vertical-alignment: center;
+                                }
+                                if root.tool == 4 && root.ink-on && root.ink-note != "": Text {
+                                    text: root.ink-note;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font;
+                                    vertical-alignment: center;
+                                }
+                                if root.tool == 4 && root.ink-on && root.ink-known && root.st.has-rgb: Text {
+                                    text: T.t("ink_rgb");
+                                    color: Theme.text-faint;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        dock := Rectangle {
+                            visible: !root.overview-mode && root.file-lines.length > 0;
+                            x: root.dock-left ? 12px : (parent.width - self.width) / 2;
+                            y: root.dock-left ? (parent.height - self.height) / 2 : parent.height - self.height - 14px;
+                            width: root.dock-left ? 42px : dh.preferred-width;
+                            height: root.dock-left ? dv.preferred-height : 42px;
+                            border-radius: 11px;
+                            background: Theme.panel.with-alpha(0.9);
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            drop-shadow-blur: 18px;
+                            drop-shadow-color: Theme.shadow;
+                            opacity: root.sheet-drag ? 0.3 : 1;
+                            animate opacity { duration: 150ms; }
+                            TouchArea { }
+                            dh := HorizontalLayout {
+                                visible: !root.dock-left;
+                                padding: 5px;
+                                spacing: 3px;
+                                for tb in root.dock-tools: DockButton { icon: tb.icon; tip: T.t(tb.tip); gap: tb.gap; checked: root.space-hand ? tb.tool == 0 : root.tool == tb.tool; clicked => { root.tool = tb.tool; root.tool-hint = true; } }
+                                DockButton { icon: @image-url("icons/zoom-out.svg"); tip: T.t("zoom_out"); gap: true; clicked => { root.zoom(0.8); } }
+                                DockButton { label: root.zoom-label; tip: T.t("zoom_actual_tip"); clicked => { root.zoom-actual(); } }
+                                DockButton { icon: @image-url("icons/plus.svg"); tip: T.t("zoom_in"); clicked => { root.zoom(1.25); } }
+                                DockButton { icon: @image-url("icons/maximize.svg"); tip: T.t("zoom_fit"); clicked => { root.zoom-fit(); } }
+                                DockButton { icon: @image-url("icons/panel-left.svg"); tip: T.t("dock_to_left"); gap: true; clicked => { root.move-dock(true); } }
+                            }
+                            dv := VerticalLayout {
+                                visible: root.dock-left;
+                                padding: 5px;
+                                spacing: 3px;
+                                for tb in root.dock-tools: DockButton { side: true; icon: tb.icon; tip: T.t(tb.tip); gap: tb.gap; checked: root.space-hand ? tb.tool == 0 : root.tool == tb.tool; clicked => { root.tool = tb.tool; root.tool-hint = true; } }
+                                DockButton { side: true; icon: @image-url("icons/zoom-out.svg"); tip: T.t("zoom_out"); gap: true; clicked => { root.zoom(0.8); } }
+                                DockButton { side: true; icon: @image-url("icons/plus.svg"); tip: T.t("zoom_in"); clicked => { root.zoom(1.25); } }
+                                DockButton { side: true; icon: @image-url("icons/maximize.svg"); tip: T.t("zoom_fit"); clicked => { root.zoom-fit(); } }
+                                DockButton { side: true; icon: @image-url("icons/panel-bottom.svg"); tip: T.t("dock_to_bottom"); gap: true; clicked => { root.move-dock(false); } }
                             }
                         }
                         // no file yet
@@ -4520,14 +4646,18 @@ export component AppWindow inherits Window {
     if SpotsDlg.open: SpotsPanel { x: 0; y: 0; width: root.width; height: root.height; }
     // first-start tips next to the tool groups and the save button
     if root.tip-step > 0: Rectangle {
-        // tip 1 to the right of the tools panel (arrow on the left), 2 under Check, 3 above Save
-        property <bool> side: root.tip-step == 1;
-        property <length> ax: root.tip-step == 2 ? tg-check.absolute-position.x + 20px
+        // tip 1 at the tools panel, 2 under Check, 3 above Save; 4 alone: the tools have moved
+        property <bool> tools: root.tip-step == 1 || root.tip-step == 4;
+        property <bool> side: self.tools && root.dock-left;
+        property <length> ax: self.tools ? dock.absolute-position.x + dock.width / 2
+            : root.tip-step == 2 ? tg-check.absolute-position.x + 20px
             : save-btn.absolute-position.x + save-btn.width - 30px;
-        property <bool> above: root.tip-step == 3;
-        x: self.side ? toolbox.absolute-position.x + toolbox.width + 12px
+        property <bool> above: root.tip-step == 3 || (self.tools && !root.dock-left);
+        x: self.side ? dock.absolute-position.x + dock.width + 12px
+            : self.tools ? self.ax - self.width / 2
             : max(8px, min(self.ax - 26px, root.width - self.width - 8px));
-        y: self.side ? toolbox.absolute-position.y + 6px
+        y: self.side ? dock.absolute-position.y + 6px
+            : self.tools ? dock.absolute-position.y - self.height - 12px
             : self.above ? save-btn.absolute-position.y - self.height - 12px
             : tg-check.absolute-position.y + tg-check.height + 12px;
         width: 290px;
@@ -4557,13 +4687,13 @@ export component AppWindow inherits Window {
             padding-top: 10px;
             spacing: 6px;
             Text {
-                text: root.tip-step == 1 ? T.t("tip1_title") : root.tip-step == 2 ? T.t("tip2_title") : T.t("tip3_title");
+                text: root.tip-step == 4 ? T.t("dock_note_title") : root.tip-step == 1 ? T.t("tip1_title") : root.tip-step == 2 ? T.t("tip2_title") : T.t("tip3_title");
                 color: Theme.text;
                 font-weight: 600;
                 wrap: word-wrap;
             }
             Text {
-                text: root.tip-step == 1 ? T.t("tip1_text") : root.tip-step == 2 ? T.t("tip2_text") : T.t("tip3_text");
+                text: root.tip-step == 4 ? T.t("dock_note_text") : root.tip-step == 1 ? T.t("tip1_text") : root.tip-step == 2 ? T.t("tip2_text") : T.t("tip3_text");
                 color: Theme.text-dim;
                 font-size: Theme.font;
                 wrap: word-wrap;
@@ -4572,11 +4702,19 @@ export component AppWindow inherits Window {
                 spacing: 6px;
                 padding-top: 4px;
                 Text {
-                    text: root.tip-step + " / 3";
+                    text: root.tip-step == 4 ? "" : root.tip-step + " / 3";
                     color: Theme.text-faint;
                     font-size: Theme.font-small;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
+                }
+                if root.tip-step == 4 && !root.dock-left: Button {
+                    text: T.t("dock_note_left");
+                    clicked => {
+                        root.move-dock(true);
+                        root.tip-step = 0;
+                        root.tips-done();
+                    }
                 }
                 if root.tip-step < 3: Button {
                     text: T.t("tips_skip");
@@ -4624,6 +4762,8 @@ export component AppWindow inherits Window {
         theme-index: root.theme-index;
         updates-auto: root.updates-auto;
         tool-labels: root.show-tool-labels;
+        dock-left: root.dock-left;
+        dock-picked(left) => { root.move-dock(left); }
         save-summary: root.save-summary;
         ask-close: root.ask-close;
         novice: root.novice;
@@ -4729,7 +4869,7 @@ export component AppWindow inherits Window {
     if Tip.text != "": tipr := Rectangle {
         // long tips wrap at 340 px; the tip stays inside the window
         x: Tip.right ? min(Tip.x, root.width - self.width - 4px) : clamp(Tip.x - self.width / 2, 4px, root.width - self.width - 4px);
-        y: Tip.y;
+        y: Tip.up ? Tip.y - self.height : Tip.y;
         width: min(tipm.preferred-width + 16px, 340px);
         height: max(24px, tipl.preferred-height + 10px);
         border-radius: 5px;

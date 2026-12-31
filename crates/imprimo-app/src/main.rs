@@ -171,7 +171,7 @@ fn tool_cursor(ui: &AppWindow, alt: bool) {
         } else {
             match ui.get_tool() {
                 1 => CursorIcon::Default,
-                2 => CursorIcon::Crosshair,
+                2 | 4 => CursorIcon::Crosshair,
                 3 if alt => CursorIcon::ZoomOut,
                 3 => CursorIcon::ZoomIn,
                 _ => CursorIcon::Grab,
@@ -563,6 +563,12 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_run_changed, |ui, a| a.run_changed(&ui));
     on!(on_view_zoom_tool, |ui, a, kind: i32, x: f32, y: f32, alt: bool| a.zoom_tool(&ui, kind, x as f64, y as f64, alt));
     on!(on_view_measure, |ui, a, kind: i32, x: f32, y: f32, lock: bool| a.measure(&ui, kind, x as f64, y as f64, lock));
+    on!(on_view_ink, |ui, a, x: f32, y: f32| a.ink_at(&ui, x as f64, y as f64));
+    on!(on_ink_clear, |ui, a| a.ink_clear(&ui));
+    on!(on_dock_changed, |ui, a, left: bool| {
+        a.store.set("tools_left", left);
+        a.render_current(&ui);
+    });
     on!(on_zoom, |ui, a, f: f32| a.zoom_by(&ui, f as f64, None));
     on!(on_zoom_fit, |ui, a| a.zoom_fit(&ui));
     on!(on_zoom_actual, |ui, a| a.zoom_actual(&ui));
@@ -902,6 +908,7 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_tips_done, |ui, a| {
         let _ = &ui;
         a.store.set("tips_done", true);
+        a.store.set("dock_seen", true);
     });
     ui.global::<SettingsDlg>().set_version(imprimo_core::VERSION.into());
     ui.global::<ShortcutsDlg>().set_mod(if cfg!(target_os = "macos") { "⌘".into() } else { "Ctrl".into() });
@@ -1024,6 +1031,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let i = ["system", "light", "dark"].iter().position(|m| *m == a.store.str("theme", "system")).unwrap_or(0);
         ui.set_theme_index(i as i32);
         ui.set_updates_auto(a.store.bool("updates/auto", true));
+        ui.set_dock_left(a.store.bool("tools_left", false));
         ui.set_show_tool_labels(a.store.bool("tool_labels", true));
         ui.set_save_summary(a.store.bool("save_summary", true));
         ui.set_ask_close(a.store.bool("ask_close", true));
@@ -1106,7 +1114,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 use winit::keyboard::{Key, NamedKey};
                 let tool_key = match &event.logical_key {
                     Key::Named(NamedKey::Space) => true,
-                    Key::Character(c) => matches!(c.as_str(), "v" | "V" | "h" | "H" | "m" | "M" | "z" | "Z"),
+                    Key::Character(c) => matches!(c.as_str(), "v" | "V" | "h" | "H" | "m" | "M" | "z" | "Z" | "i" | "I"),
                     _ => false,
                 };
                 if tool_key && in_view(cursor.get()).is_some() {
@@ -1117,7 +1125,10 @@ fn main() -> Result<(), slint::PlatformError> {
             // the sheet and when Alt changes (+ / −)
             if let WindowEvent::CursorMoved { position, .. } = ev {
                 let sf = win.scale_factor() as f64;
-                let inside = in_view((position.x / sf, position.y / sf)).is_some();
+                let p = (position.x / sf, position.y / sf);
+                let (dx, dy) = (p.0 - ui.get_dock_x() as f64, p.1 - ui.get_dock_y() as f64);
+                let in_dock = dx >= 0.0 && dy >= 0.0 && dx <= ui.get_dock_w() as f64 && dy <= ui.get_dock_h() as f64;
+                let inside = !in_dock && in_view(p).is_some();
                 if inside && !over_view.get() && ui.get_tool() == 3 {
                     tool_cursor(&ui, alt.get());
                 }
@@ -1438,6 +1449,14 @@ fn main() -> Result<(), slint::PlatformError> {
                         wait(4000, |a, ui, p| { a.open_in_tab(ui, |a| a.open_file(ui, p)); }, pdf);
                         wait(6000, |a, ui, _| a.tab_select(ui, 0), String::new());
                         wait(8000, |a, ui, _| a.images_change(ui), String::new());
+                    }
+                }
+                // IMPRIMO_DEBUG_INK=0.3,0.4: the Color tool at this part of the view
+                "ink" => {
+                    let v: Vec<f64> = std::env::var("IMPRIMO_DEBUG_INK").unwrap_or_default().split(',').filter_map(|x| x.parse().ok()).collect();
+                    ui.set_tool(4);
+                    if let [x, y] = v[..] {
+                        with_app(|a| a.ink_at(&ui, x * ui.get_view_w() as f64, y * ui.get_view_h() as f64));
                     }
                 }
                 "best" => {

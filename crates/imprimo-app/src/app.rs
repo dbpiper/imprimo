@@ -30,6 +30,8 @@ use crate::store::Store;
 mod job;
 #[path = "extras.rs"]
 pub mod extras;
+#[path = "ink.rs"]
+mod ink;
 #[path = "images.rs"]
 pub mod images;
 
@@ -138,6 +140,9 @@ pub struct App {
     images: Option<images::Images>,
     next_images: Option<images::NextImages>,
     img: Option<images::ImgEdit>,
+    /// the Color tool: the clicked place
+    ink: Option<ink::Ink>,
+    ink_token: u64,
     image_files: Vec<PathBuf>,
     /// numbering was just switched on: select the first number when the sheet renders
     num_sel_first: bool,
@@ -239,6 +244,11 @@ pub struct App {
 
 pub type Shared = Rc<RefCell<App>>;
 
+/// The room the floating tools panel takes from the view (at the left, at the bottom).
+fn dock_room(ui: &AppWindow) -> (f64, f64) {
+    if ui.get_dock_left() { (54.0, 0.0) } else { (0.0, 56.0) }
+}
+
 impl App {
     pub fn new(ui: &AppWindow) -> Shared {
         let store = Store::open();
@@ -251,6 +261,8 @@ impl App {
             images: None,
             next_images: None,
             img: None,
+            ink: None,
+            ink_token: 0,
             image_files: vec![],
             num_sel_first: false,
             ui: ui.as_weak(),
@@ -1180,6 +1192,7 @@ impl App {
         self.findings = Some(f.clone());
         self.main_findings = Some(f);
         self.side_idx = 0;
+        self.ink_clear(ui);
         self.view.fit = true;
         self.view.zoom = 1.0;
         let mut form = ui.get_form();
@@ -1214,6 +1227,9 @@ impl App {
         // three short tips the first time a PDF is open (Help → Tips shows them again)
         if !self.quiet_open && !self.store.bool("tips_done", false) && ui.get_level_known() {
             ui.set_tip_step(1);
+        } else if !self.quiet_open && !self.store.bool("dock_seen", false) && ui.get_level_known() {
+            // who knows Imprimo from before: the tools have moved
+            ui.set_tip_step(4);
         }
     }
 
@@ -2446,14 +2462,7 @@ impl App {
             ui.set_sep_readout(ss(""));
             return;
         };
-        let short = |n: &str| match n {
-            "Cyan" => "C".to_string(),
-            "Magenta" => "M".to_string(),
-            "Yellow" => "Y".to_string(),
-            "Black" => "K".to_string(),
-            o => o.to_string(),
-        };
-        let parts: Vec<String> = self.sep_names.iter().zip(v.iter()).map(|(n, val)| format!("{} {:.0}", short(n), val)).collect();
+        let parts: Vec<String> = self.sep_names.iter().zip(v.iter()).map(|(n, val)| format!("{} {:.0}", ink::short_ink(n), val)).collect();
         let total: f32 = v.iter().take(4).sum();
         ui.set_sep_readout(ss(format!("{}  ·  Σ {:.0} %", parts.join(" · "), total)));
         ui.set_sep_readout_x(x as f32);
@@ -2540,6 +2549,7 @@ impl App {
         // the selected number's frame follows zooming and moving the sheet
         self.show_num_sel(ui);
         self.show_join_pick(ui);
+        self.ink_follow(ui);
         self.token += 1;
         if self.overview {
             let n = frame.plan.sides.len();
@@ -2673,6 +2683,7 @@ impl App {
                 ui.set_sep_max(ss(if max > 0.0 { tf("sep_max", &[("v", &(max.round() as i64)), ("page", &pg)]) } else { String::new() }));
                 self.show_sep_rows(ui);
             }
+            Reply::Ink { value, token } => self.ink_value(ui, value, token),
             Reply::SideThumb { index, img, token } => {
                 if token != self.side_token {
                     return;
@@ -3962,8 +3973,8 @@ impl App {
     fn fit_scale(&self, ui: &AppWindow) -> f64 {
         let Some(p) = &self.plan else { return 1.0 };
         let (vw, vh) = (ui.get_view_w() as f64, ui.get_view_h() as f64);
-        let pad = 24.0;
-        ((vw - 2.0 * pad) / p.sheet_w).min((vh - 2.0 * pad) / p.sheet_h).max(0.01)
+        let (pad, (dx, dy)) = (24.0, dock_room(ui));
+        ((vw - 2.0 * pad - dx) / p.sheet_w).min((vh - 2.0 * pad - dy) / p.sheet_h).max(0.01)
     }
 
     fn scale(&self, ui: &AppWindow) -> f64 {
@@ -3974,8 +3985,10 @@ impl App {
     fn s2w(&mut self, ui: &AppWindow, dpr: f64) -> Matrix {
         let Some(p) = self.plan.clone() else { return [1.0, 0.0, 0.0, -1.0, 0.0, 0.0] };
         if self.view.fit {
-            self.view.cx = p.sheet_w / 2.0;
-            self.view.cy = p.sheet_h / 2.0;
+            // in the middle of what the tools panel leaves free
+            let ((dx, dy), s) = (dock_room(ui), self.scale(ui));
+            self.view.cx = p.sheet_w / 2.0 - dx / 2.0 / s;
+            self.view.cy = p.sheet_h / 2.0 - dy / 2.0 / s;
         }
         let s = self.scale(ui);
         let (vw, vh) = (ui.get_view_w() as f64, ui.get_view_h() as f64);

@@ -234,6 +234,8 @@ pub enum Request {
     SideThumbs { frame: Frame, size: u32, token: u64 },
     /// Thumbnails of the source pages (left panel), each fitted into `size` px.
     Pages { source: PreviewSource, size: u32, token: u64 },
+    /// The inks at one place of a side (sheet coordinates): the Color tool.
+    Ink { frame: Frame, side: usize, at: (f64, f64), token: u64 },
     /// Forget the cached bitmaps (a file was closed or replaced).
     Clear,
 }
@@ -246,6 +248,9 @@ pub enum Reply {
     /// Separations: the plates under the view (for the values under the cursor) and the
     /// coverage of the whole side (plates, %, highest total ink and where on the sheet)
     Seps { plates: Arc<crate::seps::Plates>, coverage: Vec<f32>, names: Vec<String>, rgb: Vec<[f32; 3]>, max: f32, at: (f64, f64), token: u64 },
+    /// Names of the inks, their screen colors and values in %; None = could not be read.
+    #[allow(clippy::type_complexity)]
+    Ink { value: Option<(Vec<String>, Vec<[f32; 3]>, Vec<f32>)>, token: u64 },
     Error(String),
 }
 
@@ -367,11 +372,13 @@ fn worker(b: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Request>, on_reply: im
         let mut sheet = None;
         let mut overview = None;
         let mut pages = None;
+        let mut ink = None;
         let mut clear = false;
         for r in pending.drain(..) {
             match r {
                 Request::Clear => clear = true,
                 r @ Request::Pages { .. } => pages = Some(r),
+                Request::Ink { frame, side, at, token } => ink = Some((frame, side, at, token)),
                 r @ Request::Sheet { .. } => sheet = Some(r),
                 r @ Request::Overview { .. } => overview = Some(r),
                 Request::SideThumbs { frame, size, token } => side_job = Some((frame, size, token, 0)),
@@ -395,6 +402,10 @@ fn worker(b: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Request>, on_reply: im
                 Ok(Err(e)) => on_reply(Reply::Error(e)),
                 Err(_) => on_reply(Reply::Error("separations crashed".into())),
             }
+        }
+        if let Some((frame, side, at, token)) = ink {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.ink(&frame, side, at)));
+            on_reply(Reply::Ink { value: res.ok().and_then(|r| r.ok()), token });
         }
         if let Some(Request::Sheet { frame, side, w: pw, h: ph, s2w, bg, token }) = sheet {
             w.wanted.clear();
@@ -784,8 +795,37 @@ impl Worker {
         s2w: &Matrix,
         bg: [u8; 3],
     ) -> Result<(Pixmap, Arc<crate::seps::Plates>, (Vec<f32>, Vec<String>, Vec<[f32; 3]>, f32, (f64, f64))), String> {
-        use imprimo_core::render::{render_sources, RenderOptions, Source};
         let view = frame.seps.clone().unwrap_or_default();
+        self.sep_side(frame, side)?;
+        let (sw, sh) = (frame.plan.sheet_w, frame.plan.sheet_h);
+        let (_, bytes, st) = self.sep_doc.clone().ok_or("separations")?;
+        // MuPDF's page space is y down from the top of the sheet
+        let ctm = compose(&[1.0, 0.0, 0.0, -1.0, 0.0, sh], s2w);
+        let mu = self.mupdf.as_ref().ok_or("MuPDF")?;
+        let plates = mu.render(&bytes, ctm, w.max(1), h.max(1))?;
+        let mut pix = crate::seps::compose(&plates, &view);
+        // outside the sheet: the workspace color
+        let r = map_rect(s2w, &[0.0, 0.0, sw, sh]);
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(bg[0], bg[1], bg[2], 255);
+        let (pw, ph) = (pix.width() as f32, pix.height() as f32);
+        for rr in [
+            tiny_skia::Rect::from_ltrb(0.0, 0.0, pw, r[1].max(0.0) as f32),
+            tiny_skia::Rect::from_ltrb(0.0, r[3].min(ph as f64) as f32, pw, ph),
+            tiny_skia::Rect::from_ltrb(0.0, r[1].max(0.0) as f32, r[0].max(0.0) as f32, r[3].min(ph as f64) as f32),
+            tiny_skia::Rect::from_ltrb(r[2].min(pw as f64) as f32, r[1].max(0.0) as f32, pw, r[3].min(ph as f64) as f32),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            pix.fill_rect(rr, &paint, Transform::identity(), None);
+        }
+        Ok((pix, Arc::new(plates), st))
+    }
+
+    /// The imposed side for MuPDF and its coverage, made again only after a change.
+    fn sep_side(&mut self, frame: &Frame, side: usize) -> Result<(), String> {
+        use imprimo_core::render::{render_sources, RenderOptions, Source};
         if self.mupdf.is_none() {
             self.mupdf = crate::seps::Mupdf::new();
         }
@@ -832,29 +872,19 @@ impl Worker {
             let at = (at.0 as f64 / k, sh - at.1 as f64 / k);
             self.sep_doc = Some((key, Arc::new(bytes), (cov, full.names.clone(), full.rgb.clone(), max, at)));
         }
-        let (_, bytes, st) = self.sep_doc.clone().ok_or("separations")?;
-        // MuPDF's page space is y down from the top of the sheet
-        let ctm = compose(&[1.0, 0.0, 0.0, -1.0, 0.0, sh], s2w);
-        let mu = self.mupdf.as_ref().ok_or("MuPDF")?;
-        let plates = mu.render(&bytes, ctm, w.max(1), h.max(1))?;
-        let mut pix = crate::seps::compose(&plates, &view);
-        // outside the sheet: the workspace color
-        let r = map_rect(s2w, &[0.0, 0.0, sw, sh]);
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(bg[0], bg[1], bg[2], 255);
-        let (pw, ph) = (pix.width() as f32, pix.height() as f32);
-        for rr in [
-            tiny_skia::Rect::from_ltrb(0.0, 0.0, pw, r[1].max(0.0) as f32),
-            tiny_skia::Rect::from_ltrb(0.0, r[3].min(ph as f64) as f32, pw, ph),
-            tiny_skia::Rect::from_ltrb(0.0, r[1].max(0.0) as f32, r[0].max(0.0) as f32, r[3].min(ph as f64) as f32),
-            tiny_skia::Rect::from_ltrb(r[2].min(pw as f64) as f32, r[1].max(0.0) as f32, pw, r[3].min(ph as f64) as f32),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            pix.fill_rect(rr, &paint, Transform::identity(), None);
-        }
-        Ok((pix, Arc::new(plates), st))
+        Ok(())
+    }
+
+    /// The inks at one place: a tiny render around it at 288 dpi.
+    #[allow(clippy::type_complexity)]
+    fn ink(&mut self, frame: &Frame, side: usize, at: (f64, f64)) -> Result<(Vec<String>, Vec<[f32; 3]>, Vec<f32>), String> {
+        self.sep_side(frame, side)?;
+        let (_, bytes, _) = self.sep_doc.clone().ok_or("separations")?;
+        const K: f64 = 4.0;
+        let ctm = [K, 0.0, 0.0, K, 1.5 - at.0 * K, 1.5 - (frame.plan.sheet_h - at.1) * K];
+        let p = self.mupdf.as_ref().ok_or("MuPDF")?.render(&bytes, ctm, 3, 3)?;
+        let v = p.at(1, 1).ok_or("ink")?;
+        Ok((p.names, p.rgb, v))
     }
 
     fn thumb(&mut self, frame: &Frame, side: usize, size: u32) -> Result<Pixmap, String> {

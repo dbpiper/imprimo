@@ -808,6 +808,8 @@ export component SettingsPanel inherits Modal {
     callback theme(int);
     callback updates-auto-changed(bool);
     callback tool-labels-changed(bool);
+    in property <bool> dock-left;
+    callback dock-picked(bool);
     callback save-summary-changed(bool);
     in property <bool> ask-close;
     callback ask-close-changed(bool);
@@ -893,6 +895,17 @@ export component SettingsPanel inherits Modal {
                 Button {
                     text: T.t("set_run");
                     clicked => { root.wizard(); }
+                }
+            }
+            SettingRow {
+                icon: @image-url("icons/hand.svg");
+                tile: #5B5BD6;
+                title: T.t("set_dock_t");
+                sub: T.t("set_dock_s");
+                SegPick {
+                    items: [T.t("set_dock_bottom"), T.t("set_dock_left")];
+                    current: root.dock-left ? 1 : 0;
+                    picked(i) => { root.dock-picked(i == 1); }
                 }
             }
             SettingRow {
