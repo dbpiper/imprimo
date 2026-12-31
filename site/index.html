@@ -307,24 +307,89 @@ footer a:hover { color: var(--text); }
   .slide { transition: none; }
   .tab.on .bar { animation: none; width: 100%; }
 }
+/* Ko-fi in the top bar, always in view */
+.kofi { color: #ffb3cf; border-color: rgba(236, 0, 140, .45); background: rgba(236, 0, 140, .10); }
+.kofi:hover { border-color: rgba(236, 0, 140, .9); background: rgba(236, 0, 140, .18); }
+.kofi svg { width: 15px; height: 15px; color: #ff5c9e; }
+.nav .kofi { margin-right: -14px; }
+.thanks { margin: 18px auto 0; max-width: 560px; border: 1px solid rgba(236, 0, 140, .35); border-radius: 16px; padding: 14px 18px; font-size: 15px; color: var(--dim); }
+.thanks .btn { margin-top: 10px; }
+[hidden] { display: none !important; }
+/* ideas and bugs: a filled-in issue on GitHub */
+.fb { max-width: 760px; margin: 32px auto 0; border: 1px solid var(--line); border-radius: 22px; padding: 24px; background: #131315; text-align: left; }
+.fb fieldset { border: 0; padding: 0; margin: 0 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fb legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.fb .kind { position: relative; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+.fb .kind input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.fb .kind:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.fb .kind:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.fb .kind b { display: block; }
+.fb .kind small { color: var(--dim); font-size: 13px; }
+.fb label.t { display: block; font-weight: 600; margin: 14px 0 6px; }
+.fb textarea, .fb select, .fb input[type="text"] { width: 100%; background: #0b0b0c; color: var(--text); border: 1px solid #3a3a3f; border-radius: 12px; padding: 11px 13px; font: inherit; font-size: 16px; }
+.fb textarea { min-height: 120px; resize: vertical; }
+.fb .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fb button { font-family: inherit; }
+.fb .go { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.fb .small { color: var(--dim); font-size: 14px; margin: 14px 0 0; }
+.fb .state { color: var(--accent-text); font-size: 14px; margin: 12px 0 0; min-height: 1.4em; }
+.fb .state.bad { color: #ffb84d; }
+.nav .links a { white-space: nowrap; }
+.langsw { flex: none; }
+/* the menu button: when the links don't fit in the bar */
+.burger { display: none; width: 40px; height: 40px; flex: none; padding: 0; place-items: center; background: none; border: 1px solid var(--line); border-radius: 50%; color: var(--text); cursor: pointer; }
+.burger svg { width: 19px; height: 19px; }
+.burger .x, .burger[aria-expanded="true"] .m { display: none; }
+.burger[aria-expanded="true"] .x { display: block; }
+@media (max-width: 1040px) {
+  .burger { display: grid; }
+  .nav .links { display: none; }
+  .nav .links.open {
+    display: flex; flex-direction: column; gap: 0;
+    position: absolute; top: 100%; left: 0; right: 0;
+    padding: 6px clamp(16px, 4vw, 48px) 14px;
+    max-height: calc(100vh - 70px); overflow-y: auto;
+    background: #0f0f11; border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 40px rgba(0, 0, 0, .5);
+  }
+  .nav .links.open a { padding: 14px 2px; font-size: 17px; color: var(--text); border-bottom: 1px solid #1f1f23; }
+  .nav .links.open a:last-child { border-bottom: 0; }
+}
+@media (max-width: 700px) {
+  .nav { gap: 8px; }
+  .nav .btn { padding: 9px 13px; }
+  .langsw button { padding: 7px 8px; }
+  .burger { width: 38px; height: 38px; }
+  .nav .kofi { margin-right: 0; padding: 9px 11px; }
+  .nav .kofi span { display: none !important; }
+  .fb { padding: 18px; }
+  .fb fieldset, .fb .two { grid-template-columns: 1fr; }
+}
+@media (max-width: 430px) {
+  /* room for the menu button: the logo alone says it */
+  .brand { font-size: 0; gap: 0; }
+}
 </style>
 </head>
 <body>
 
 <header class="nav">
   <a class="brand" href="#"><img src="img/icon.png" alt="">Imprimo</a>
-  <nav class="links">
+  <nav class="links" id="menu">
     <a href="#novinky"><span lang="sk">Novinky</span><span lang="en">What's new</span></a>
     <a href="#funkcie"><span lang="sk">Funkcie</span><span lang="en">Features</span></a>
     <a href="#pre-koho"><span lang="sk">Pre koho</span><span lang="en">Who it's for</span></a>
     <a href="#slovnik"><span lang="sk">Slovníček</span><span lang="en">Glossary</span></a>
+    <a href="#napady"><span lang="sk">Nápady a chyby</span><span lang="en">Ideas and bugs</span></a>
   </nav>
   <span class="sp"></span>
   <div class="langsw" role="group" aria-label="Jazyk / Language">
     <button type="button" data-lang="sk" aria-pressed="true">SK</button>
     <button type="button" data-lang="en" aria-pressed="false">EN</button>
   </div>
+  <a class="btn kofi" href="https://ko-fi.com/imprimo" target="_blank" rel="noopener" aria-label="Ko-fi" data-goatcounter-click="kofi-top"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.400 2.200 4 6.200 4c2.400 0 4.300 1.300 5.800 3.400C13.500 5.300 15.400 4 17.800 4c4 0 5.800 4.400 4.200 7.700C19.500 16.400 12 21 12 21z"/></svg><span lang="sk">Podporiť</span><span lang="en">Support</span></a>
   <a class="btn primary" href="#stiahnut"><span lang="sk">Stiahnuť</span><span lang="en">Download</span></a>
+  <button class="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg class="m" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </header>
 
 <section class="hero">
@@ -363,6 +428,20 @@ footer a:hover { color: var(--text); }
     <p class="intro"><span lang="sk">Nové Imprimo je prepísané od základu – rýchlejšie, v jednom súbore a s nástrojmi, ktoré doteraz mali len drahé programy.</span><span lang="en">The new Imprimo is rebuilt from the ground up – faster, a single app, with tools that used to be in expensive software only.</span></p>
     <div class="bento">
       <article class="card big c-m">
+        <div class="ic m"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg></div>
+        <span class="tag">0.9.1</span>
+        <h3><span lang="sk">Plán rezania</span><span lang="en">Cutting plan</span></h3>
+        <p><span lang="sk">Poradie rezov na rezačke, rozmer pre každý rez a kedy hárky otočiť. S nákresmi a lístkom na vytlačenie.</span><span lang="en">The order of the cuts on a guillotine, the size for each and when to turn the pile. With drawings and a slip to print.</span></p>
+        <div class="shot"><img lang="sk" src="img/sk/c-cut.webp" alt="" loading="lazy"><img lang="en" src="img/en/c-cut.webp" alt="" loading="lazy"></div>
+      </article>
+      <article class="card big c-v">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg></div>
+        <span class="tag">0.9.1</span>
+        <h3><span lang="sk">Mená a QR kódy z tabuľky</span><span lang="en">Names and QR codes from a table</span></h3>
+        <p><span lang="sk">Menovky, diplomy a vstupenky z tabuľky CSV, jeden riadok je jeden kus. A číslovanie ako doteraz, priamo v náhľade.</span><span lang="en">Badges, diplomas and tickets from a CSV table, one row is one piece. And numbering as before, right in the preview.</span></p>
+        <div class="shot"><img lang="sk" src="img/sk/c-names.webp" alt="" loading="lazy"><img lang="en" src="img/en/c-names.webp" alt="" loading="lazy"></div>
+      </article>
+      <article class="card big c-m">
         <div class="ic m"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></div>
         <h3><span lang="sk">Separácie a nános farby</span><span lang="en">Separations and ink coverage</span></h3>
         <p><span lang="sk">Každá platňa CMYK aj priama farba zvlášť, pokrytie hárku a miesta, kde je nános nad limitom papiera.</span><span lang="en">Every CMYK plate and spot color on its own, sheet coverage and the places where the ink goes over the paper's limit.</span></p>
@@ -380,9 +459,10 @@ footer a:hover { color: var(--text); }
         <p><span lang="sk">Výber, Ruka, Meranie s prichytením ku kusom a Lupa – v paneli vľavo a so skratkami V, H, M, Z, ako ich poznáš z grafických programov.</span><span lang="en">Select, Hand, Measure that snaps to the pieces, and Zoom – in a panel on the left, with the V, H, M, Z keys you know from design software.</span></p>
       </article>
       <article class="card m">
-        <div class="ic y"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg></div>
-        <h3><span lang="sk">Číslovanie vstupeniek</span><span lang="en">Numbered tickets</span></h3>
-        <p><span lang="sk">Čísla klikom priamo v náhľade, otočené o ľubovoľný uhol, aj s rámčekom – vlastná farba (aj biela či priama), po rezaní po poradí.</span><span lang="en">Place the numbers with a click in the preview, turned by any angle, with a frame if you like – own color (white or spot too), in order after cutting.</span></p>
+        <div class="ic y"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg></div>
+        <span class="tag">0.9.1</span>
+        <h3><span lang="sk">RGB na CMYK</span><span lang="en">RGB to CMYK</span></h3>
+        <p><span lang="sk">Prevod pri ukladaní PDF podľa výstupného profilu, čierny text len v K 100. Predvolene je vypnutý.</span><span lang="en">Converts when saving the PDF, to the output profile, black text with K 100 only. Off by default.</span></p>
       </article>
       <article class="card m">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="m15 13-3 3-3-3"/></svg></div>
@@ -390,9 +470,10 @@ footer a:hover { color: var(--text); }
         <p><span lang="sk">PDF vložené do priečinka sa samy vyradia podľa predvoľby. Hromadné spracovanie celej zložky naraz.</span><span lang="en">PDFs dropped in a folder are imposed by themselves with a preset. Batch-process a whole folder at once.</span></p>
       </article>
       <article class="card m">
-        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg></div>
-        <h3><span lang="sk">Sprievodca pre začiatočníkov</span><span lang="en">A guide for beginners</span></h3>
-        <p><span lang="sk">„Čo tlačíš?“ – vizitky, brožúra, vstupenky… a Imprimo nastaví všetko. Tipy pri prvom spustení.</span><span lang="en">“What are you printing?” – cards, a booklet, tickets… and Imprimo sets everything up. Tips on first start.</span></p>
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
+        <span class="tag">0.9.1</span>
+        <h3><span lang="sk">Začni tým, čo tlačíš</span><span lang="en">Start with what you print</span></h3>
+        <p><span lang="sk">Úvodná obrazovka s dlaždicami a hľadaním podľa problému: napíš „rub nesedí“ a Imprimo otvorí správne miesto.</span><span lang="en">A start screen with tiles and a search by problem: type “back misaligned” and Imprimo opens the right place.</span></p>
       </article>
       <article class="card m">
         <div class="ic c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/></svg></div>
@@ -617,15 +698,47 @@ footer a:hover { color: var(--text); }
       <a data-os="win" data-goatcounter-click="download-win" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.1/Imprimo-0.9.1-windows.zip"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.6v7H3zM11.3 4.5 21 3v8.6h-9.7zM3 12.4h7.4v7L3 18.4zM11.3 12.4H21V21l-9.7-1.4z"/></svg><b>Windows</b><small>10 / 11 · x64</small></a>
       <a data-os="linux" data-goatcounter-click="download-linux" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.1/Imprimo-0.9.1-linux-x86_64.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c2 0 3 2 3 4.5 0 1.3.6 2.3 1.4 3.4C18 13 19 15 19 17c0 2-1.6 3-3.5 3H8.5C6.6 20 5 19 5 17c0-2 1-4 2.6-6.1.8-1.1 1.4-2.1 1.4-3.4C9 5 10 3 12 3z"/><circle cx="10.5" cy="8" r=".6" fill="currentColor"/><circle cx="13.5" cy="8" r=".6" fill="currentColor"/></svg><b>Linux</b><small>x86_64 · X11</small></a>
     </div>
+    <div class="thanks" id="thanks" role="status" hidden>
+      <span lang="sk">Imprimo sa sťahuje. Je zadarmo a také aj ostane. Ak ti ušetrí čas, môžeš jeho vývoj podporiť.</span><span lang="en">Imprimo is downloading. It is free and stays free. If it saves you time, you can support its development.</span><br>
+      <a class="btn kofi" href="https://ko-fi.com/imprimo" target="_blank" rel="noopener" data-goatcounter-click="kofi-download"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.400 2.200 4 6.200 4c2.400 0 4.300 1.300 5.800 3.400C13.500 5.300 15.400 4 17.800 4c4 0 5.800 4.400 4.200 7.700C19.500 16.400 12 21 12 21z"/></svg><span lang="sk">Podporiť na Ko-fi</span><span lang="en">Support on Ko-fi</span></a>
+    </div>
     <div class="note"><span lang="sk">Linux ARM64 (Raspberry Pi 5, ARM notebooky): <a data-goatcounter-click="download-linux-arm" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.1/Imprimo-0.9.1-linux-arm64.zip">stiahnuť</a> · zdrojový kód a všetky verzie sú na <a href="https://github.com/imprimo-imposition/imprimo/releases">GitHube</a>.</span><span lang="en">Linux ARM64 (Raspberry Pi 5, ARM laptops): <a data-goatcounter-click="download-linux-arm" href="https://github.com/imprimo-imposition/imprimo/releases/download/v0.9.1/Imprimo-0.9.1-linux-arm64.zip">download</a> · source code and all versions are on <a href="https://github.com/imprimo-imposition/imprimo/releases">GitHub</a>.</span></div>
     <p class="first"><span lang="sk"><b>Prvé spustenie:</b> Imprimo zatiaľ nie je podpísané certifikátom. Na macOS po prvom pokuse o spustenie klikni v Nastaveniach systému → Súkromie a bezpečnosť na „Otvoriť napriek tomu“, na Windows klikni pri upozornení na Ďalšie informácie → Spustiť aj tak.</span><span lang="en"><b>First start:</b> Imprimo is not signed with a certificate yet. On macOS, after the first try to start it, click “Open Anyway” in System Settings → Privacy &amp; Security; on Windows click More info → Run anyway in the warning.</span></p>
-    <p class="first"><span lang="sk">Chybu nahlásiš cez Pomocník → Nahlásiť problém alebo <a href="https://github.com/imprimo-imposition/imprimo/issues">na GitHube</a>. Predchádzajúca verzia <a href="https://github.com/imprimo-imposition/imprimo/releases/tag/v0.8.1">0.8.1</a> ostáva na stiahnutie.</span><span lang="en">Report a bug via Help → Report a problem or <a href="https://github.com/imprimo-imposition/imprimo/issues">on GitHub</a>. The previous version <a href="https://github.com/imprimo-imposition/imprimo/releases/tag/v0.8.1">0.8.1</a> stays available.</span></p>
+    <p class="first"><span lang="sk">Chybu nahlásiš v Imprime cez Pomocník → Nahlásiť problém alebo <a href="#napady">tu na webe</a>. Predchádzajúca verzia <a href="https://github.com/imprimo-imposition/imprimo/releases/tag/v0.8.1">0.8.1</a> ostáva na stiahnutie.</span><span lang="en">Report a bug in Imprimo via Help → Report a problem or <a href="#napady">here on the website</a>. The previous version <a href="https://github.com/imprimo-imposition/imprimo/releases/tag/v0.8.1">0.8.1</a> stays available.</span></p>
     <p class="disclaimer"><span lang="sk">Imprimo pripravuje PDF čo najpresnejšie, no poskytuje sa tak, ako je – bez záruky. Za výsledok tlače zodpovedá ten, kto PDF tlačí: pred tlačou celého nákladu vždy skontroluj vyradené PDF a skúšobný hárok. Autor nezodpovedá za škody ani náklady, ktoré vzniknú pri tlači alebo dokončovaní.</span><span lang="en">Imprimo prepares PDFs as accurately as it can, but it is provided as is, without warranty. Whoever prints the PDF is responsible for the result: always check the imposed PDF and a proof sheet before printing the full run. The author accepts no liability for damage or costs arising from printing or finishing.</span></p>
+  </section>
+
+  <section class="sec" id="napady">
+    <div class="eyebrow"><span lang="sk">Nápady a chyby</span><span lang="en">Ideas and bugs</span></div>
+    <h2><span lang="sk">Čo by malo Imprimo vedieť?</span><span lang="en">What should Imprimo be able to do?</span></h2>
+    <p class="intro"><span lang="sk">Creep zúžením, chrbát vpravo aj prevod RGB na CMYK vznikli z nápadov používateľov. Napíš aj ty.</span><span lang="en">Creep by scaling, the spine on the right and RGB to CMYK all came from users. Write yours too.</span></p>
+    <form class="fb" id="fb" novalidate>
+      <fieldset>
+        <legend><span lang="sk">O čo ide?</span><span lang="en">What is it?</span></legend>
+        <label class="kind"><input type="radio" name="kind" value="idea" checked><b><span lang="sk">Nápad alebo vylepšenie</span><span lang="en">An idea or improvement</span></b><small><span lang="sk">Niečo chýba alebo by šlo ľahšie</span><span lang="en">Something is missing or could be easier</span></small></label>
+        <label class="kind"><input type="radio" name="kind" value="bug"><b><span lang="sk">Chyba</span><span lang="en">A bug</span></b><small><span lang="sk">Niečo nefunguje, ako má</span><span lang="en">Something doesn't work as it should</span></small></label>
+      </fieldset>
+      <label class="t" for="fb-text"><span data-for="idea"><span lang="sk">Čo potrebuješ urobiť?</span><span lang="en">What do you need to do?</span></span><span data-for="bug" hidden><span lang="sk">Čo si robil a čo sa stalo?</span><span lang="en">What did you do and what happened?</span></span></label>
+      <textarea id="fb-text" maxlength="1500"></textarea>
+      <div class="two" data-for="bug" hidden>
+        <div><label class="t" for="fb-os"><span lang="sk">Počítač</span><span lang="en">Computer</span></label>
+          <select id="fb-os"><option>macOS</option><option>Windows</option><option>Linux x86_64</option><option>Linux ARM64</option></select></div>
+        <div><label class="t" for="fb-ver"><span lang="sk">Verzia Imprima</span><span lang="en">Imprimo version</span></label>
+          <input type="text" id="fb-ver" value="0.9.1" maxlength="30"></div>
+      </div>
+      <div class="go">
+        <button class="btn primary" type="submit" style="cursor:pointer"><span lang="sk">Pokračovať na GitHub</span><span lang="en">Continue on GitHub</span></button>
+        <button class="btn" type="button" id="fb-copy" style="cursor:pointer"><span lang="sk">Kopírovať text</span><span lang="en">Copy the text</span></button>
+      </div>
+      <p class="state" id="fb-state" role="status"></p>
+      <p class="small"><span lang="sk">Otvorí sa vyplnené hlásenie, na GitHube ho ešte skontroluješ a odošleš. Treba tam účet, je zadarmo. Hlásenie je verejné, nepíš doň mená zákazníkov. PDF alebo snímku môžeš na GitHube pretiahnuť do hlásenia.</span><span lang="en">A filled-in report opens, you check it on GitHub and send it there. You need an account, it is free. The report is public, so leave out names of customers. You can drag a PDF or a screenshot into the report on GitHub.</span></p>
+      <p class="small"><a href="https://github.com/imprimo-imposition/imprimo/issues"><span lang="sk">Pozrieť, čo už napísali iní →</span><span lang="en">See what others have written →</span></a></p>
+    </form>
   </section>
 
   <div class="support">
     <p><span lang="sk">Šetrí vám Imprimo čas? Vývoj môžete podporiť dobrovoľným príspevkom. Zadarmo ostáva pre všetkých, aj na komerčnú tlač.</span><span lang="en">Does Imprimo save you time? You can support its development with a voluntary donation. It stays free for everyone, commercial print work included.</span></p>
-    <a class="btn" href="https://ko-fi.com/imprimo">♥ <span lang="sk">Podporiť na Ko-fi</span><span lang="en">Support on Ko-fi</span></a>
+    <a class="btn kofi" href="https://ko-fi.com/imprimo" target="_blank" rel="noopener" data-goatcounter-click="kofi-bottom"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.400 2.200 4 6.200 4c2.400 0 4.300 1.300 5.800 3.400C13.500 5.300 15.400 4 17.800 4c4 0 5.800 4.400 4.200 7.700C19.500 16.400 12 21 12 21z"/></svg><span lang="sk">Podporiť na Ko-fi</span><span lang="en">Support on Ko-fi</span></a>
   </div>
 
   <footer>
@@ -677,8 +790,8 @@ const SLIDES = [
     sk: ["Všetky hárky", "Celá zákazka na jeden pohľad", "Líc aj rub každého hárku, čísla strán a varovania priamo na stranách."],
     en: ["All sheets", "The whole job at a glance", "Front and back of every sheet, page numbers and warnings right on the pages."] },
   { icon: "ticket", img: "s6-numbers", bg: "bg-violet", tabBg: "#7275f0",
-    sk: ["Číslovanie", "Číslované vstupenky", "Čísla priamo v náhľade – posunieš, zväčšíš a otočíš ich myšou, po rezaní idú po poradí."],
-    en: ["Numbering", "Numbered tickets", "Numbers right in the preview – move, resize and turn them with the mouse, in order after cutting."] },
+    sk: ["Mená a čísla", "Čísla, mená a QR kódy", "Vstupenky a menovky z tabuľky alebo s číslami – posunieš, zväčšíš a otočíš ich myšou, po rezaní idú po poradí."],
+    en: ["Names and numbers", "Numbers, names and QR codes", "Tickets and badges from a table or with numbers – move, resize and turn them with the mouse, in order after cutting."] },
   { icon: "save", img: "s5-save", bg: "bg-paper", tabBg: "#ece9e2", ink: "#1c1c1f",
     sk: ["Uloženie", "Súhrn pred uložením", "Aké súbory vzniknú, koľko hárkov pripraviť aj s makulatúrou a či je PDF v poriadku."],
     en: ["Saving", "A summary before saving", "Which files come out, how many sheets to prepare including waste, and whether the PDF is fine."] },
@@ -774,6 +887,65 @@ setPaused(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const ua = navigator.userAgent, os = /Windows/.test(ua) ? "win" : /Mac/.test(ua) ? "mac" : /Linux/.test(ua) ? "linux" : "";
   const b = os && document.querySelector('.plat a[data-os="' + os + '"]');
   if (b) { document.querySelectorAll(".plat a").forEach((a) => a.classList.toggle("primary", a === b)); b.parentNode.prepend(b); }
+})();
+
+// the menu button on narrow windows
+(() => {
+  const b = document.querySelector(".burger"), m = document.getElementById("menu");
+  const set = on => { m.classList.toggle("open", on); b.setAttribute("aria-expanded", on); };
+  b.addEventListener("click", () => set(!m.classList.contains("open")));
+  m.addEventListener("click", e => { if (e.target.closest("a")) set(false); });
+  document.addEventListener("click", e => { if (!e.target.closest(".nav")) set(false); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && m.classList.contains("open")) { set(false); b.focus(); }
+  });
+})();
+
+// ideas and bugs: the same issue forms on GitHub that Imprimo opens from its Help menu
+(() => {
+  const f = document.getElementById("fb"), text = document.getElementById("fb-text"), state = document.getElementById("fb-state");
+  const os = document.getElementById("fb-os"), ver = document.getElementById("fb-ver");
+  const ua = navigator.userAgent;
+  os.value = /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) && !/Android/.test(ua) ? "Linux x86_64" : "macOS";
+  const kind = () => f.elements.kind.value;
+  const say = (sk, en, bad) => { state.textContent = L() === "en" ? en : sk; state.classList.toggle("bad", !!bad); };
+  const system = () => `Imprimo ${ver.value.trim()}\n${os.value}`;
+  const missing = () => {
+    if (text.value.trim()) return false;
+    say("Najprv napíš, o čo ide.", "First write what it is about.", true);
+    text.focus();
+    return true;
+  };
+  f.addEventListener("change", e => {
+    if (e.target.name !== "kind") return;
+    f.querySelectorAll("[data-for]").forEach(el => { el.hidden = el.dataset.for !== kind(); });
+  });
+  text.addEventListener("input", () => { state.textContent = ""; });
+  f.addEventListener("submit", e => {
+    e.preventDefault();
+    if (missing()) return;
+    const t = text.value.trim(), first = t.split("\n")[0];
+    const title = first.length > 70 ? first.slice(0, 67).trimEnd() + "…" : first;
+    const q = kind() === "bug"
+      ? { template: "bug_report.yml", title, description: t, system: system() }
+      : { template: "feature_request.yml", title, idea: t };
+    const url = "https://github.com/imprimo-imposition/imprimo/issues/new?" + Object.entries(q).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+    window.open(url, "_blank", "noopener");
+    say("Hlásenie sa otvorilo na novej karte. Odošleš ho až tam.", "The report opened in a new tab. You send it there.");
+  });
+  document.getElementById("fb-copy").addEventListener("click", async () => {
+    if (missing()) return;
+    try {
+      await navigator.clipboard.writeText(text.value.trim() + (kind() === "bug" ? "\n\n" + system() : ""));
+      say("Skopírované.", "Copied.");
+    } catch {
+      text.select();
+      say("Označil som text, skopíruj ho klávesami.", "The text is selected, copy it with the keyboard.", true);
+    }
+  });
+  document.querySelectorAll('a[href*="/releases/download/"]').forEach(a => a.addEventListener("click", () => {
+    document.getElementById("thanks").hidden = false;
+  }));
 })();
 </script>
 

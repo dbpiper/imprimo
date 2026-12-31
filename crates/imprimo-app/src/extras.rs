@@ -344,10 +344,11 @@ impl App {
     pub fn debug_table(&mut self, ui: &AppWindow, path: &str, open: i32) {
         use imprimo_core::settings::NumberField;
         self.lesson_numbering(ui);
+        let seat = data::load(path).ok().and_then(|t| t.columns.get(1).cloned()).unwrap_or_default();
         self.num_fields = vec![
-            NumberField { x: 8.0, y: 20.0, size: 13.0, text: " ".into(), ..Default::default() },
-            NumberField { x: 8.0, y: 30.0, size: 10.0, text: "Miesto {x}".into(), ..Default::default() },
-            NumberField { x: 92.0, y: 30.0, size: mm(14.0) / 0.72, kind: "link".into(), base: "https://nasaskola.sk/ples/".into(), text: "{x}".into(), ..Default::default() },
+            NumberField { x: 8.0, y: 5.0, size: 13.0, text: " ".into(), ..Default::default() },
+            NumberField { x: 8.0, y: 11.0, size: 10.0, text: format!("{seat} {{x}}"), ..Default::default() },
+            NumberField { x: 92.0, y: 30.0, size: mm(14.0) / 0.72, kind: "link".into(), base: "https://example.com/".into(), text: "{x}".into(), ..Default::default() },
         ];
         self.use_table(ui, path);
         ui.set_num_open(open);
