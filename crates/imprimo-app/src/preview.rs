@@ -202,6 +202,7 @@ pub struct Frame {
     pub settings: Settings,
     pub sources: Vec<PreviewSource>,
     pub guides: bool,
+    pub no_crease_guides: bool,
     pub filename: String,
     pub tags: Option<Tags>,
     /// Separations mode (MuPDF): what to show
@@ -709,6 +710,7 @@ impl Worker {
         let opts = RenderOptions {
             side_indices: Some(vec![side]),
             guides: frame.guides,
+            no_crease_guides: frame.no_crease_guides,
             filename: frame.filename.clone(),
             ..Default::default()
         };

@@ -171,7 +171,7 @@ fn tool_cursor(ui: &AppWindow, alt: bool) {
         } else {
             match ui.get_tool() {
                 1 => CursorIcon::Default,
-                2 | 4 => CursorIcon::Crosshair,
+                2 | 4 | 5 => CursorIcon::Crosshair,
                 3 if alt => CursorIcon::ZoomOut,
                 3 => CursorIcon::ZoomIn,
                 _ => CursorIcon::Grab,
@@ -564,6 +564,9 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_view_zoom_tool, |ui, a, kind: i32, x: f32, y: f32, alt: bool| a.zoom_tool(&ui, kind, x as f64, y as f64, alt));
     on!(on_view_measure, |ui, a, kind: i32, x: f32, y: f32, lock: bool| a.measure(&ui, kind, x as f64, y as f64, lock));
     on!(on_view_ink, |ui, a, x: f32, y: f32| a.ink_at(&ui, x as f64, y as f64));
+    on!(on_view_crease, |ui, a, k: i32, x: f32, y: f32| a.crease_pointer(&ui, k, x as f64, y as f64));
+    on!(on_crease_op, |ui, a, op: i32| a.crease_op(&ui, op));
+    on!(on_crease_tool_changed, |ui, a| a.render_current(&ui));
     on!(on_ink_clear, |ui, a| a.ink_clear(&ui));
     on!(on_dock_changed, |ui, a, left: bool| {
         a.store.set("tools_left", left);
@@ -1114,7 +1117,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 use winit::keyboard::{Key, NamedKey};
                 let tool_key = match &event.logical_key {
                     Key::Named(NamedKey::Space) => true,
-                    Key::Character(c) => matches!(c.as_str(), "v" | "V" | "h" | "H" | "m" | "M" | "z" | "Z" | "i" | "I"),
+                    Key::Character(c) => matches!(c.as_str(), "v" | "V" | "h" | "H" | "m" | "M" | "z" | "Z" | "i" | "I" | "b" | "B"),
                     _ => false,
                 };
                 if tool_key && in_view(cursor.get()).is_some() {
@@ -1458,6 +1461,31 @@ fn main() -> Result<(), slint::PlatformError> {
                     if let [x, y] = v[..] {
                         with_app(|a| a.ink_at(&ui, x * ui.get_view_w() as f64, y * ui.get_view_h() as f64));
                     }
+                }
+                // IMPRIMO_DEBUG_CREASE=x1,y1,x2,y2,r;… (parts of the view): press at 1, move to 2,
+                // r = 1 release
+                "crease" | "crease-back" => {
+                    let env = std::env::var("IMPRIMO_DEBUG_CREASE").unwrap_or_default();
+                    let drags: Vec<Vec<f64>> = env.split(';').map(|d| d.split(',').filter_map(|x| x.parse().ok()).collect()).collect();
+                    ui.set_tool(5);
+                    let (w, h) = (ui.get_view_w() as f64, ui.get_view_h() as f64);
+                    with_app(|a| {
+                        if which == "crease-back" {
+                            let mut f = ui.get_form();
+                            f.duplex = true;
+                            ui.set_form(f);
+                            a.refresh(&ui);
+                            a.side_face(&ui, true);
+                        }
+                        a.render_current(&ui);
+                        for v in drags.iter().filter(|v| v.len() >= 4) {
+                            a.crease_pointer(&ui, 0, v[0] * w, v[1] * h);
+                            a.crease_pointer(&ui, 1, v[2] * w, v[3] * h);
+                            if v.get(4) == Some(&1.0) {
+                                a.crease_pointer(&ui, 2, v[2] * w, v[3] * h);
+                            }
+                        }
+                    });
                 }
                 "best" => {
                     with_app(|a| a.best_sheet(&ui));

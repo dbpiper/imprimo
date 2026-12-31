@@ -28,6 +28,7 @@ The user interface is in Slovak and English (*Settings → Language*).
   (white, CMYK, spot), a frame with fill and outline, turned by any angle by dragging past a corner.
 - **JPG and PNG pictures** – choose the trimmed size, what is cut off and the bleed; Imprimo says if the
   picture will be sharp. The JPG goes into the PDF without a second compression
+- **Crease tool** – click a piece to add a crease and drag it with the mouse; all pieces and the crease marks follow
 - **Color tool** – a click on the sheet tells the inks in that place (C, M, Y, K, spot colors) and their total
 - **Texts from a table** – names, seats or codes from a CSV file (Excel, Numbers, LibreOffice), as
   text or QR codes (a page to open or a plain text), one piece for every row

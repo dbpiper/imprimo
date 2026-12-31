@@ -546,6 +546,8 @@ pub(crate) fn latin1(s: &str) -> Vec<u8> {
 pub struct RenderOptions<'a> {
     pub side_indices: Option<Vec<usize>>,
     pub guides: bool,
+    /// the guides without the creases (the Crease tool draws them itself)
+    pub no_crease_guides: bool,
     pub filename: String,
     pub label: Option<String>,
     pub layered: bool,
@@ -775,7 +777,7 @@ pub fn render_sources(sources: &[Source], plan: &Plan, s: &Settings, o: &RenderO
             ops.extend(side.items.iter().map(|it| format!("{} S", re(&it.trim))));
             ops.push("[3 2] 0 d 1 0 0.6 RG".into());
             ops.extend(side.items.iter().map(|it| format!("{} S", re(&it.clip))));
-            if !side.crease_segs.is_empty() {
+            if !side.crease_segs.is_empty() && !o.no_crease_guides {
                 ops.push("0.8 w [6 2 1.5 2] 0 d 0 0.62 0.25 RG".into());
                 ops.extend(side.crease_segs.iter().map(|(a, b)| format!("{} {} m {} {} l S", n(a.0), n(a.1), n(b.0), n(b.1))));
             }

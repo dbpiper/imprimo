@@ -32,6 +32,8 @@ mod job;
 pub mod extras;
 #[path = "ink.rs"]
 mod ink;
+#[path = "crease_tool.rs"]
+mod crease_tool;
 #[path = "images.rs"]
 pub mod images;
 
@@ -143,6 +145,8 @@ pub struct App {
     /// the Color tool: the clicked place
     ink: Option<ink::Ink>,
     ink_token: u64,
+    /// the Crease tool: the crease being moved
+    crease_drag: Option<crease_tool::Drag>,
     image_files: Vec<PathBuf>,
     /// numbering was just switched on: select the first number when the sheet renders
     num_sel_first: bool,
@@ -263,6 +267,7 @@ impl App {
             img: None,
             ink: None,
             ink_token: 0,
+            crease_drag: None,
             image_files: vec![],
             num_sel_first: false,
             ui: ui.as_weak(),
@@ -2337,7 +2342,7 @@ impl App {
             single: self.sep_single.clone(),
             tac: if ui.get_sep_tac_on() { ui.get_sep_tac() } else { 0.0 },
         });
-        Some(Frame { plan, settings: s, sources, guides: ui.get_guides(), filename: self.path.as_deref().map(basename).unwrap_or_default(), tags, seps, problems, cmyk })
+        Some(Frame { plan, settings: s, sources, guides: ui.get_guides(), no_crease_guides: ui.get_tool() == 5, filename: self.path.as_deref().map(basename).unwrap_or_default(), tags, seps, problems, cmyk })
     }
 
     fn show_sep_rows(&self, ui: &AppWindow) {
@@ -2424,6 +2429,9 @@ impl App {
             self.hover(ui, x, y);
         } else {
             set_num_cursor(ui, 0);
+        }
+        if ui.get_tool() == 5 {
+            self.crease_hover(ui, x, y);
         }
         if self.sep_plates.is_none() || !ui.get_sep_mode() {
             let hit = if x < 0.0 { None } else { self.piece_at(ui, x, y) };
@@ -2550,6 +2558,7 @@ impl App {
         self.show_num_sel(ui);
         self.show_join_pick(ui);
         self.ink_follow(ui);
+        self.show_creases(ui);
         self.token += 1;
         if self.overview {
             let n = frame.plan.sides.len();

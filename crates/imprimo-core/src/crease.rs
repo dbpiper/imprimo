@@ -85,6 +85,28 @@ pub fn crease_spec(s: &Settings, w_pt: f64, h_pt: f64) -> Option<CreaseSpec> {
     Some(CreaseSpec { vertical, positions: ok, rejected: bad })
 }
 
+/// A crease moved with the mouse: half a millimeter steps, held by the middle of the product
+/// within `pull` mm, never closer to an edge than creasing allows.
+pub fn snap_position(v: f64, l: f64, pull: f64) -> f64 {
+    if (v - l / 2.0).abs() < pull {
+        return l / 2.0;
+    }
+    ((v * 2.0).round() / 2.0).clamp(EDGE_MIN, (l - EDGE_MIN).max(EDGE_MIN))
+}
+
+/// Positions set by hand → (preset, text of the positions). One crease in the middle is the
+/// “in half” preset: it stays in the middle when the PDF changes.
+pub fn from_hand(vals: &[f64], l: f64) -> (&'static str, String) {
+    let mut v: Vec<f64> = vals.iter().cloned().filter(|x| (EDGE_MIN..=l - EDGE_MIN).contains(x)).collect();
+    v.sort_by(|a, b| a.total_cmp(b));
+    v.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    match v[..] {
+        [] => ("off", String::new()),
+        [m] if (m - l / 2.0).abs() < 1e-6 => ("half", String::new()),
+        _ => ("custom", format_positions(&v)),
+    }
+}
+
 /// Crease lines on the upright product (card coordinates, pt).
 pub fn card_segments(spec: &CreaseSpec, w: f64, h: f64) -> Vec<(Point, Point)> {
     spec.positions
@@ -355,4 +377,20 @@ pub fn apply_detected(s: &mut Settings, det: &Detected) -> bool {
     s.crease_dir = if det.main_vertical() { "v".into() } else { "h".into() };
     s.crease_pos = format_positions(if det.main_vertical() { &det.vertical } else { &det.horizontal });
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hand_positions() {
+        assert_eq!(snap_position(104.2, 210.0, 1.5), 105.0);
+        assert_eq!(snap_position(102.3, 210.0, 1.5), 102.5);
+        assert_eq!(snap_position(-4.0, 210.0, 1.5), EDGE_MIN);
+        assert_eq!(snap_position(230.0, 210.0, 1.5), 209.0);
+        assert_eq!(from_hand(&[105.0], 210.0), ("half", String::new()));
+        assert_eq!(from_hand(&[198.0, 99.5, 99.5], 297.0), ("custom", "99,5; 198".into()));
+        assert_eq!(from_hand(&[400.0], 297.0), ("off", String::new()));
+    }
 }

@@ -48,6 +48,22 @@ pub struct Item {
     pub no: Option<usize>, // booklet / signatures: page number in the finished book
 }
 
+impl Item {
+    /// The front of this product → the sheet: on the back of a sheet the product is seen from
+    /// behind (creases are measured on its front).
+    pub fn front_matrix(&self, is_back: bool, back_flip: &str) -> Matrix {
+        if !is_back {
+            return self.matrix;
+        }
+        compose(&turned_over(back_flip, self.w, self.h), &self.matrix)
+    }
+}
+
+/// A product turned over, like a book page or a calendar sheet.
+fn turned_over(back_flip: &str, w: f64, h: f64) -> Matrix {
+    if back_flip == FLIP_BOOK { [-1.0, 0.0, 0.0, 1.0, w, 0.0] } else { [1.0, 0.0, 0.0, -1.0, 0.0, h] }
+}
+
 pub type Seg = (Point, Point);
 
 #[derive(Debug, Clone)]
@@ -286,7 +302,7 @@ fn sheet_sides(sheet_no: usize, entries: &[Entry], sw: f64, sh: f64, s: &Setting
             }
         }
         if duplex {
-            let f: Matrix = if back_flip == FLIP_BOOK { [-1.0, 0.0, 0.0, 1.0, cell.w, 0.0] } else { [1.0, 0.0, 0.0, -1.0, 0.0, cell.h] };
+            let f = turned_over(back_flip, cell.w, cell.h);
             back.push(Item { page: *bp, matrix: chain(&[f, p, m]), clip: map_rect(&m, &clip), trim: map_rect(&m, &rect), w: cell.w, h: cell.h, no: None });
         }
     }
@@ -1013,6 +1029,41 @@ pub fn reg_targets(side: &Side, s: &Settings, sw: f64, sh: f64, bleed: f64) -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Crease tool draws creases from the settings: on both sides they must lie where the
+    /// plan has them, however the sheet and the product are turned.
+    #[test]
+    fn creases_seen_from_both_sides() {
+        let infos = vec![PageInfo::blank(mm(210.0), mm(100.0)); 2];
+        for (flip, back, rot, dir) in [("long", "book", "0", "v"), ("short", "book", "90", "v"), ("long", "calendar", "90", "h"), ("short", "calendar", "0", "v"), ("long", "calendar", "0", "h")] {
+            let s = Settings {
+                duplex: true,
+                duplex_flip: flip.into(),
+                back_orientation: back.into(),
+                rotation: rot.into(),
+                crease: "custom".into(),
+                crease_dir: dir.into(),
+                crease_pos: "30".into(),
+                ..Settings::default()
+            };
+            let p = build_plan(&infos, &s, None).unwrap();
+            assert!(p.sides.iter().any(|sd| sd.is_back));
+            for sd in &p.sides {
+                assert!(!sd.crease_segs.is_empty());
+                let mut got = vec![];
+                for it in &sd.items {
+                    let m = it.front_matrix(sd.is_back, back);
+                    for (a, b) in card_segments(&crease_spec(&s, it.w, it.h).unwrap(), it.w, it.h) {
+                        got.push((apply(&m, a.0, a.1), apply(&m, b.0, b.1)));
+                    }
+                }
+                let near = |a: &Point, b: &Point| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+                for (a, b) in &sd.crease_segs {
+                    assert!(got.iter().any(|(c, d)| (near(a, c) && near(b, d)) || (near(a, d) && near(b, c))), "{flip} {back} {rot} {dir}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn pages_turned_upside_down() {
