@@ -2467,7 +2467,7 @@ checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
 name = "imprimo-app"
-version = "0.10.0-beta.1"
+version = "0.10.0-beta.2"
 dependencies = [
  "arboard",
  "directories",
@@ -2485,13 +2485,14 @@ dependencies = [
  "slint-build",
  "sys-locale",
  "tiny-skia 0.11.4",
+ "windows-sys 0.61.2",
  "winresource",
  "x11-dl",
 ]
 
 [[package]]
 name = "imprimo-cli"
-version = "0.10.0-beta.1"
+version = "0.10.0-beta.2"
 dependencies = [
  "imprimo-core",
  "serde_json",
@@ -2499,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "imprimo-core"
-version = "0.10.0-beta.1"
+version = "0.10.0-beta.2"
 dependencies = [
  "chrono",
  "encoding_rs",
