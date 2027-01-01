@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::Arc;
 
 use imprimo_core::analyze::PageInfo;
@@ -239,6 +239,64 @@ pub enum Request {
     Ink { frame: Frame, side: usize, at: (f64, f64), token: u64 },
     /// Forget the cached bitmaps (a file was closed or replaced).
     Clear,
+    /// All pages of a PDF in strips, for the printer (see `print_strips`).
+    Print { path: PathBuf, w: i32, h: i32, turn: bool, out: SyncSender<Result<Strip, String>> },
+}
+
+/// Some rows of a page, 4 bytes per pixel (B, G, R, unused), on white.
+pub struct Strip {
+    pub page: usize,
+    pub y: i32,
+    pub rows: i32,
+    pub data: Vec<u8>,
+}
+
+static PRINT: std::sync::OnceLock<std::sync::Mutex<Sender<Request>>> = std::sync::OnceLock::new();
+
+/// Every page drawn `w` × `h` px (`turn`: by 90° clockwise first), from the top in strips.
+/// None when the preview does not run (no pdfium).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn print_strips(path: PathBuf, w: i32, h: i32, turn: bool) -> Option<Receiver<Result<Strip, String>>> {
+    let (out, rx) = std::sync::mpsc::sync_channel(2);
+    PRINT.get()?.lock().ok()?.send(Request::Print { path, w, h, turn, out }).ok()?;
+    Some(rx)
+}
+
+fn draw_strips(b: &dyn PdfiumLibraryBindings, path: &Path, w: i32, h: i32, turn: bool, out: &SyncSender<Result<Strip, String>>) -> Result<(), String> {
+    const ROWS: i32 = 512;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    // SAFETY: the buffers live longer than the bitmaps and the document made from them
+    unsafe {
+        let doc = b.FPDF_LoadMemDocument64(&bytes, None);
+        if doc.is_null() {
+            return Err("pdfium: document".into());
+        }
+        let mut res = Ok(());
+        'pages: for page in 0..b.FPDF_GetPageCount(doc) {
+            let pg = b.FPDF_LoadPage(doc, page);
+            if pg.is_null() {
+                res = Err(format!("pdfium: page {}", page + 1));
+                break;
+            }
+            let mut y = 0;
+            while y < h {
+                let rows = ROWS.min(h - y);
+                let mut data = vec![255u8; w as usize * rows as usize * 4];
+                let bm = b.FPDFBitmap_CreateEx(w, rows, 3 /* BGRx */, data.as_mut_ptr() as *mut c_void, w * 4);
+                // 0x01 annotations, 0x800 for printing
+                b.FPDF_RenderPageBitmap(bm, pg, 0, -y, w, h, turn as i32, 0x01 | 0x800);
+                b.FPDFBitmap_Destroy(bm);
+                if out.send(Ok(Strip { page: page as usize, y, rows, data })).is_err() {
+                    b.FPDF_ClosePage(pg);
+                    break 'pages; // the printer gave up
+                }
+                y += rows;
+            }
+            b.FPDF_ClosePage(pg);
+        }
+        b.FPDF_CloseDocument(doc);
+        res
+    }
 }
 
 pub enum Reply {
@@ -263,6 +321,7 @@ impl Preview {
     pub fn start(on_reply: impl Fn(Reply) + Send + 'static) -> Result<Preview, String> {
         let lib = load_pdfium()?;
         let (tx, rx) = channel::<Request>();
+        let _ = PRINT.set(std::sync::Mutex::new(tx.clone()));
         std::thread::Builder::new()
             .name("preview".into())
             .spawn(move || worker(lib, rx, on_reply))
@@ -351,13 +410,15 @@ struct Worker {
     cmyk: HashMap<PathBuf, (PathBuf, Arc<Cmyk>)>,
     mupdf: Option<crate::seps::Mupdf>,
     /// the imposed side as a PDF for MuPDF, and its coverage: (plan, side, settings) key
+    /// what `sep_doc` was made from: kept, so that its address (the key) is not used again
+    sep_of: Option<(Arc<Plan>, Arc<lopdf::Document>)>,
     sep_doc: Option<(String, Arc<Vec<u8>>, (Vec<f32>, Vec<String>, Vec<[f32; 3]>, f32, (f64, f64)))>,
 }
 
 fn worker(b: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Request>, on_reply: impl Fn(Reply)) {
     unsafe { b.FPDF_InitLibrary() };
     crate::crash::diag("preview worker started");
-    let mut w = Worker { stats: Stats::default(), wanted: vec![], b, docs: HashMap::new(), proxies: HashMap::new(), cache: vec![], size: 0, cmyk: HashMap::new(), mupdf: None, sep_doc: None };
+    let mut w = Worker { stats: Stats::default(), wanted: vec![], b, docs: HashMap::new(), proxies: HashMap::new(), cache: vec![], size: 0, cmyk: HashMap::new(), mupdf: None, sep_doc: None, sep_of: None };
     let mut pending: Vec<Request> = vec![];
     let mut page_job: Option<(PreviewSource, u32, u64, usize)> = None;
     let mut side_job: Option<(Frame, u32, u64, usize)> = None;
@@ -378,6 +439,12 @@ fn worker(b: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Request>, on_reply: im
         for r in pending.drain(..) {
             match r {
                 Request::Clear => clear = true,
+                Request::Print { path, w: pw, h: ph, turn, out } => {
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw_strips(w.b.as_ref(), &path, pw, ph, turn, &out)));
+                    if let Err(e) = r.unwrap_or_else(|_| Err("pdfium crashed".into())) {
+                        let _ = out.send(Err(e));
+                    }
+                }
                 r @ Request::Pages { .. } => pages = Some(r),
                 Request::Ink { frame, side, at, token } => ink = Some((frame, side, at, token)),
                 r @ Request::Sheet { .. } => sheet = Some(r),
@@ -541,6 +608,7 @@ impl Worker {
         self.size = 0;
         // keyed by the plan's address, which a new job may get again
         self.sep_doc = None;
+        self.sep_of = None;
     }
 
     fn doc(&mut self, path: &Path) -> Result<FPDF_DOCUMENT, String> {
@@ -834,8 +902,9 @@ impl Worker {
         let main = frame.sources.first().ok_or("no source")?;
         let doc = main.doc.clone().ok_or("no source")?;
         let key = format!(
-            "{:p}/{side}/{}",
+            "{:p}/{:p}/{side}/{}",
             Arc::as_ptr(&frame.plan),
+            Arc::as_ptr(&doc),
             serde_json::to_string(&frame.settings).unwrap_or_default()
         );
         let (sw, sh) = (frame.plan.sheet_w, frame.plan.sheet_h);
@@ -872,6 +941,7 @@ impl Worker {
             let (cov, max, at) = crate::seps::stats(&full, &areas);
             // where the highest ink is, in sheet coordinates (y up)
             let at = (at.0 as f64 / k, sh - at.1 as f64 / k);
+            self.sep_of = Some((frame.plan.clone(), doc));
             self.sep_doc = Some((key, Arc::new(bytes), (cov, full.names.clone(), full.rgb.clone(), max, at)));
         }
         Ok(())
@@ -1284,5 +1354,44 @@ pub fn proxy_selftest(spec: &str) {
         let n = orig.data().len().min(px.data().len());
         let diff: f64 = orig.data()[..n].iter().zip(&px.data()[..n]).map(|(a, b)| (*a as f64 - *b as f64).abs()).sum::<f64>() / n as f64;
         eprintln!("proxy invert={inv}: build {tp:.0} ms + render {t:.0} ms, mean diff {diff:.2}");
+    }
+}
+
+#[cfg(test)]
+mod print_tests {
+    use super::*;
+
+    /// The strips put together are the whole page: nothing missing, nothing twice.
+    #[test]
+    fn strips_make_the_page() {
+        let Ok(b) = load_pdfium() else { return }; // no pdfium here (CI without vendor/)
+        unsafe { b.FPDF_InitLibrary() };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/05_brozura_A5_12_stran.pdf");
+        let (w, h) = (874, 1240);
+        let (tx, rx) = std::sync::mpsc::sync_channel(200);
+        draw_strips(b.as_ref(), &path, w, h, false, &tx).unwrap();
+        drop(tx);
+        let strips: Vec<Strip> = rx.iter().map(|s| s.unwrap()).collect();
+        assert_eq!(strips.iter().filter(|s| s.y == 0).count(), 12);
+        let mut page = vec![];
+        for s in strips.iter().filter(|s| s.page == 0) {
+            assert_eq!(page.len(), (s.y * w * 4) as usize);
+            page.extend_from_slice(&s.data);
+        }
+        let mut whole = vec![255u8; (w * h * 4) as usize];
+        unsafe {
+            let bytes = std::fs::read(&path).unwrap();
+            let doc = b.FPDF_LoadMemDocument64(&bytes, None);
+            let pg = b.FPDF_LoadPage(doc, 0);
+            let bm = b.FPDFBitmap_CreateEx(w, h, 3, whole.as_mut_ptr() as *mut c_void, w * 4);
+            b.FPDF_RenderPageBitmap(bm, pg, 0, 0, w, h, 0, 0x01 | 0x800);
+            b.FPDFBitmap_Destroy(bm);
+            b.FPDF_ClosePage(pg);
+            b.FPDF_CloseDocument(doc);
+        }
+        assert_eq!(page.len(), whole.len());
+        let off = page.iter().zip(&whole).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+        assert!(off * 1000 < whole.len(), "{off} bytes differ");
+        assert!(whole.iter().any(|v| *v < 128));
     }
 }

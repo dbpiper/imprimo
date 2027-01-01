@@ -28,7 +28,7 @@ pub fn cover(ui: &AppWindow) {
         .iter()
         .map(|(key, g, v)| {
             let bulk = imprimo_core::analyze::fmt_g(*v);
-            let bulk = if get_language() == "sk" { bulk.replace('.', ",") } else { bulk };
+            let bulk = if imprimo_core::i18n::decimal_comma() { bulk.replace('.', ",") } else { bulk };
             ss(tf(&format!("cover_paper_{key}"), &[("g", g), ("v", &bulk)]))
         })
         .collect();
@@ -260,7 +260,8 @@ pub fn examples(ui: &AppWindow) {
         });
     });
     d.on_guide(|| {
-        let name = if get_language() == "sk" { "CITAJ-MA.md" } else { "README.md" };
+        // the lessons are in Slovak and English; Czech readers get the Slovak ones
+        let name = if get_language() != "en" { "CITAJ-MA.md" } else { "README.md" };
         open_path(&format!("{REPO_URL}/blob/main/examples/{name}"));
     });
     d.on_folder(move || {
@@ -520,6 +521,7 @@ fn update_result(res: Result<serde_json::Value, String>, auto: bool) {
     let lang = get_language();
     let notes: Vec<String> = info["notes"][lang.as_str()]
         .as_array()
+        .or(if lang == "cs" { info["notes"]["sk"].as_array() } else { None })
         .or(info["notes"]["en"].as_array())
         .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| format!("• {s}"))).collect())
         .unwrap_or_default();

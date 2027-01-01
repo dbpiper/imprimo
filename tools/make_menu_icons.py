@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICONS = os.path.join(ROOT, "crates", "imprimo-app", "ui", "icons")
 OUT = os.path.join(ICONS, "menu")
 NAMES = [
-    "folder-open", "folder", "wand-sparkles", "clock", "save", "copy", "package", "file-output", "log-out",
+    "folder-open", "folder", "wand-sparkles", "clock", "save", "copy", "package", "file-output", "printer", "log-out",
     "settings-2", "download", "upload",
     "droplet", "book-open", "folder-down", "files",
     "square", "layout-grid", "zoom-in", "zoom-out", "maximize", "scan",

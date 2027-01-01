@@ -63,6 +63,13 @@
                 enabled: root.can-save;
                 activated => { root.save(); }
             }
+            MenuItem {
+                title: T.t("print_action");
+                icon: @image-url("icons/menu/printer.svg");
+                shortcut: @keys(Control + P);
+                enabled: root.can-save;
+                activated => { root.print(); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: T.t("quit_action");

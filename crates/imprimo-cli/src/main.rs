@@ -5,7 +5,7 @@ use imprimo_core::{i18n, Settings};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: imprimo-cli INPUT.pdf OUTPUT.pdf [--set KEY=VALUE]... [--lang sk|en]\n\n\
+        "usage: imprimo-cli INPUT.pdf OUTPUT.pdf [--set KEY=VALUE]... [--lang cs|sk|en]\n\n\
          a setting, e.g. mode=booklet, sheet_w=320, duplex=true\n\
          settings: {}",
         Settings::field_names().join(", ")

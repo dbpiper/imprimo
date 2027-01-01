@@ -7,7 +7,7 @@ layers (varnish, white, die-cut, foil).
 Pages are placed as vector Form XObjects: fonts, CMYK, spot colors and gradients stay exactly as they
 were – nothing is rasterized, no color conversion, no transparency flattening.
 
-The user interface is in Slovak and English (*Settings → Language*).
+The user interface is in Slovak, Czech and English (*Settings → Language*).
 
 **Website:** https://imprimo-imposition.github.io/imprimo/ · **Download:** [Releases](https://github.com/imprimo-imposition/imprimo/releases)
 
@@ -46,6 +46,7 @@ The user interface is in Slovak and English (*Settings → Language*).
   gradients; black text and lines become K 100 only, CMYK and spot colors stay as they are. The
   preview shows the pages before and after.
 - **Page edits** (blank, duplicate, rotate, move, append PDFs) and **projects** (`.imprimo`).
+- **Printing** straight to a printer in real size, both sides by the printer or turned by hand.
 - **Hot folder** and **batch processing**, **best sheet** finder, **back-side correction** with a
   calibration sheet, **CMYK control strip**.
 - **Beginner guide** “What are you printing?”, first-start tips, keyboard shortcuts (`?`),

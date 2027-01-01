@@ -34,7 +34,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>imprimo.icns</string>
   <key>CFBundleIdentifier</key><string>sk.darak.imprimo.rs</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleLocalizations</key><array><string>en</string><string>sk</string></array>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>sk</string><string>cs</string></array>
   <key>CFBundleName</key><string>Imprimo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VN</string>

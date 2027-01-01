@@ -5,6 +5,7 @@
 //! (`outline`) and RGB to CMYK (`cmyk`).
 
 pub mod analyze;
+pub mod backfix;
 pub mod cmyk;
 pub mod color;
 pub mod cover;

@@ -173,7 +173,7 @@ fn edge_name(e: Edge) -> String {
 /// 12,5 / 12.5: one decimal place, in the language of the app.
 pub fn size_text(v: f64) -> String {
     let x = format!("{:.1}", v);
-    if t("decimal") == "," { x.replace('.', ",") } else { x }
+    if crate::i18n::decimal_comma() { x.replace('.', ",") } else { x }
 }
 
 impl Cut {

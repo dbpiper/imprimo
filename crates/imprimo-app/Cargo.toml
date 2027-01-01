@@ -32,6 +32,8 @@ slint = { version = "1.19", features = ["unstable-winit-030", "renderer-skia"] }
 # build.rs asks for Common Controls 6)
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18", features = ["common-controls-v6"] }
+# the system print window and drawing on a printer
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Memory", "Win32_UI_Controls_Dialogs"] }
 
 # Linux: window properties through Xlib (already used by winit)
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

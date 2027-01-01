@@ -2233,6 +2233,378 @@ export component CutPanel inherits Modal {
     }
 }
 
+component ImgChoice inherits Rectangle {
+    in property <string> name;
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent : ta.has-hover ? Theme.text-faint : Theme.border;
+    background: root.on ? Theme.selected : Theme.control;
+    VerticalLayout {
+        padding: 7px;
+        padding-left: 9px;
+        padding-right: 6px;
+        alignment: center;
+        spacing: 1px;
+        Text { text: root.name; color: root.on ? Theme.selected-text : Theme.text; font-size: Theme.font; font-weight: 600; overflow: elide; }
+        Text { text: root.text; color: Theme.text-dim; font-size: Theme.font-small; wrap: word-wrap; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ImgHead inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+// Printing: what, who turns the paper, real size or smaller.
+export global PrintDlg {
+    in-out property <bool> open;
+    in-out property <int> what;          // 0 this sheet, 1 all, 2 typed numbers
+    in-out property <string> range;
+    in-out property <int> sheets: 1;
+    in-out property <bool> two-sided;
+    in-out property <bool> by-hand;
+    in-out property <bool> short-edge;
+    in-out property <bool> fit;
+    in-out property <bool> layers;       // varnish etc. is not printed
+    in-out property <bool> ready;
+    in-out property <string> size;
+    in-out property <string> count;
+    in-out property <image> picture;
+    // Linux: no system window, the printer is chosen here
+    in-out property <bool> system-window: true;
+    in-out property <[string]> printers;
+    in-out property <int> printer;
+    in-out property <int> copies: 1;
+    callback changed();
+    callback go();
+}
+
+component PrinterRow inherits HorizontalLayout {
+    spacing: 8px;
+    ComboBox {
+        model: PrintDlg.printers;
+        current-index <=> PrintDlg.printer;
+        enabled: PrintDlg.printers.length > 0;
+    }
+    IntField {
+        horizontal-stretch: 0;
+        width: 90px;
+        minimum: 1;
+        maximum: 999;
+        value: PrintDlg.copies;
+        suffix: " ×";
+        edited(v) => { PrintDlg.copies = v; }
+    }
+}
+
+export component PrintPanel inherits Modal {
+    title: T.t("print_title");
+    card-width: 700px;
+    close => { PrintDlg.open = false; }
+    HorizontalLayout {
+        padding: 16px;
+        padding-top: 4px;
+        spacing: 20px;
+        VerticalLayout {
+            width: 210px;
+            alignment: start;
+            spacing: 8px;
+            Rectangle {
+                height: 190px;
+                background: Theme.track;
+                border-radius: 8px;
+                Image {
+                    x: 12px;
+                    y: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height - 24px;
+                    source: PrintDlg.picture;
+                    image-fit: contain;
+                }
+            }
+            Text { text: PrintDlg.size; color: Theme.text-dim; horizontal-alignment: center; }
+            if PrintDlg.layers: Hint { text: T.t("print_layers"); }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 7px;
+            if !PrintDlg.system-window: ImgHead { vertical-stretch: 0; text: T.t("print_printer"); }
+            if !PrintDlg.system-window: PrinterRow { }
+            if !PrintDlg.system-window && PrintDlg.printers.length == 0: Hint { text: T.t("print_no_printer"); }
+            ImgHead { vertical-stretch: 0; text: T.t("print_what"); }
+            HorizontalLayout {
+                spacing: 8px;
+                ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_this");
+                    text: T.t("print_this_sub");
+                    on: PrintDlg.what == 0;
+                    clicked => { PrintDlg.what = 0; PrintDlg.changed(); }
+                }
+                if PrintDlg.sheets > 1: ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_all");
+                    text: T.f("print_all_sub", "n=" + PrintDlg.sheets);
+                    on: PrintDlg.what == 1;
+                    clicked => { PrintDlg.what = 1; PrintDlg.changed(); }
+                }
+                if PrintDlg.sheets > 1: ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_some");
+                    text: T.t("print_some_sub");
+                    on: PrintDlg.what == 2;
+                    clicked => { PrintDlg.what = 2; PrintDlg.changed(); }
+                }
+            }
+            if PrintDlg.what == 2: LineEdit {
+                text <=> PrintDlg.range;
+                edited => { PrintDlg.changed(); }
+            }
+            if PrintDlg.two-sided: ImgHead { vertical-stretch: 0; text: T.t("print_back"); }
+            if PrintDlg.two-sided: HorizontalLayout {
+                spacing: 8px;
+                ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_auto");
+                    text: T.t(PrintDlg.short-edge ? "print_auto_short" : "print_auto_long");
+                    on: !PrintDlg.by-hand;
+                    clicked => { PrintDlg.by-hand = false; }
+                }
+                ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_hand");
+                    text: T.t("print_hand_sub");
+                    on: PrintDlg.by-hand;
+                    clicked => { PrintDlg.by-hand = true; }
+                }
+            }
+            ImgHead { vertical-stretch: 0; text: T.t("print_size"); }
+            HorizontalLayout {
+                spacing: 8px;
+                ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_real");
+                    text: T.t("print_real_sub");
+                    on: !PrintDlg.fit;
+                    clicked => { PrintDlg.fit = false; }
+                }
+                ImgChoice {
+                    horizontal-stretch: 1;
+                    name: T.t("print_fit");
+                    text: T.t("print_fit_sub");
+                    on: PrintDlg.fit;
+                    clicked => { PrintDlg.fit = true; }
+                }
+            }
+            if PrintDlg.fit: Text {
+                text: T.t("print_fit_note");
+                color: Theme.warn;
+                wrap: word-wrap;
+            }
+            Rectangle { min-height: 4px; vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: PrintDlg.count;
+                    color: PrintDlg.ready ? Theme.text-dim : Theme.warn;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                Button {
+                    text: T.t("cancel");
+                    clicked => { root.close(); }
+                }
+                Button {
+                    text: T.t(PrintDlg.system-window ? "print_choose" : "print_title");
+                    icon: @image-url("icons/printer.svg");
+                    primary: true;
+                    enabled: PrintDlg.ready && (PrintDlg.system-window || PrintDlg.printers.length > 0);
+                    clicked => { PrintDlg.go(); }
+                }
+            }
+        }
+    }
+}
+
+// The back on the front: print a sheet with crosses, say what is seen, Imprimo moves the back.
+export global BackDlg {
+    in-out property <bool> open;
+    in-out property <int> step: 1;
+    in-out property <[string]> sizes;
+    in-out property <int> size;
+    in-out property <string> info;
+    in-out property <image> picture;
+    in-out property <bool> by-hand;
+    // the back's crosses against the front's in mm
+    in-out property <float> x;
+    in-out property <float> l;
+    in-out property <float> r;
+    in-out property <string> x-text;
+    in-out property <string> l-text;
+    in-out property <string> r-text;
+    in-out property <image> left-picture;
+    in-out property <image> right-picture;
+    in-out property <string> result;
+    in-out property <bool> ready;
+    callback size-chosen();
+    callback print();
+    callback save();
+    callback measure();
+    callback changed();
+    callback apply();
+}
+
+component SeenField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> text;
+    in-out property <float> value;
+    horizontal-stretch: 1;
+    spacing: 5px;
+    Text { text: root.label; color: Theme.text; font-weight: 600; }
+    NumField {
+        value <=> root.value;
+        minimum: -7;
+        maximum: 7;
+        step: 0.1;
+        decimals: 1;
+        edited => { BackDlg.changed(); }
+    }
+    Text { text: root.text; color: Theme.text-dim; font-size: Theme.font-small; }
+}
+
+export component BackPanel inherits Modal {
+    title: T.t("fixb_title");
+    card-width: 700px;
+    close => { BackDlg.open = false; }
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 4px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: start;
+            Text { text: T.t("fixb_step1"); color: BackDlg.step == 1 ? Theme.text : Theme.text-faint; font-weight: BackDlg.step == 1 ? 600 : 400; }
+            Text { text: T.t("fixb_step2"); color: BackDlg.step == 2 ? Theme.text : Theme.text-faint; font-weight: BackDlg.step == 2 ? 600 : 400; }
+        }
+        if BackDlg.step == 1: HorizontalLayout {
+            spacing: 20px;
+            VerticalLayout {
+                width: 260px;
+                alignment: start;
+                spacing: 8px;
+                Rectangle {
+                    height: 210px;
+                    background: Theme.track;
+                    border-radius: 8px;
+                    Image {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height - 24px;
+                        source: BackDlg.picture;
+                        image-fit: contain;
+                    }
+                }
+                Text { text: BackDlg.info; color: Theme.text-dim; horizontal-alignment: center; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                spacing: 10px;
+                ImgHead { text: T.t("fixb_size"); }
+                ComboBox {
+                    model: BackDlg.sizes;
+                    current-index <=> BackDlg.size;
+                    selected => { BackDlg.size-chosen(); }
+                }
+                if BackDlg.size != 0: Text { text: T.t("fixb_size_note"); color: Theme.warn; wrap: word-wrap; }
+                if !PrintDlg.system-window: PrinterRow { }
+                if !PrintDlg.system-window && PrintDlg.printers.length == 0: Hint { text: T.t("print_no_printer"); }
+                CheckBox {
+                    text: T.t("print_hand");
+                    checked <=> BackDlg.by-hand;
+                }
+                Text { text: T.t("fixb_intro"); color: Theme.text-dim; wrap: word-wrap; }
+            }
+        }
+        if BackDlg.step == 2: VerticalLayout {
+            spacing: 12px;
+            Text { text: T.t("fixb_look_hint"); color: Theme.text; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 14px;
+                for side in [true, false]: VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 5px;
+                    Rectangle {
+                        height: 230px;
+                        background: #f6f5f1;
+                        border-radius: 8px;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: side ? BackDlg.left-picture : BackDlg.right-picture;
+                            image-fit: contain;
+                        }
+                    }
+                    Text { text: T.t(side ? "fixb_cross_l" : "fixb_cross_r"); color: Theme.text-dim; horizontal-alignment: center; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                SeenField { label: T.t("fixb_in_l"); text: BackDlg.l-text; value <=> BackDlg.l; }
+                SeenField { label: T.t("fixb_in_x"); text: BackDlg.x-text; value <=> BackDlg.x; }
+                SeenField { label: T.t("fixb_in_r"); text: BackDlg.r-text; value <=> BackDlg.r; }
+            }
+            Rectangle {
+                background: Theme.selected;
+                border-radius: 7px;
+                VerticalLayout {
+                    padding: 10px;
+                    Text { text: BackDlg.result; color: Theme.selected-text; wrap: word-wrap; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if BackDlg.step == 1: Button {
+                text: T.t("fixb_have");
+                clicked => { BackDlg.measure(); }
+            }
+            if BackDlg.step == 1: Button {
+                text: T.t("fixb_save");
+                icon: @image-url("icons/file-output.svg");
+                clicked => { BackDlg.save(); }
+            }
+            if BackDlg.step == 2: Button {
+                text: T.t("wiz_back");
+                clicked => { BackDlg.step = 1; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if BackDlg.step == 1: Button {
+                text: T.t("fixb_print");
+                icon: @image-url("icons/printer.svg");
+                primary: true;
+                enabled: PrintDlg.system-window || PrintDlg.printers.length > 0;
+                clicked => { BackDlg.print(); }
+            }
+            if BackDlg.step == 2: Button {
+                text: T.t("best_use");
+                primary: true;
+                enabled: BackDlg.ready;
+                clicked => { BackDlg.apply(); }
+            }
+        }
+    }
+}
+
 // JPG and PNG pictures: how big after trimming, what is cut off, how sharp it will be.
 export struct ImgItem {
     picture: image,
@@ -2285,34 +2657,6 @@ export global ImgDlg {
     callback drag(bool, float, float); // start, mm since the press
     callback done();
     callback cancel();
-}
-
-component ImgChoice inherits Rectangle {
-    in property <string> name;
-    in property <string> text;
-    in property <bool> on;
-    callback clicked();
-    border-radius: 7px;
-    border-width: 1px;
-    border-color: root.on ? Theme.accent : ta.has-hover ? Theme.text-faint : Theme.border;
-    background: root.on ? Theme.selected : Theme.control;
-    VerticalLayout {
-        padding: 7px;
-        padding-left: 9px;
-        padding-right: 6px;
-        alignment: center;
-        spacing: 1px;
-        Text { text: root.name; color: root.on ? Theme.selected-text : Theme.text; font-size: Theme.font; font-weight: 600; overflow: elide; }
-        Text { text: root.text; color: Theme.text-dim; font-size: Theme.font-small; wrap: word-wrap; }
-    }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-component ImgHead inherits Text {
-    color: Theme.text;
-    font-size: 13px;
-    font-weight: 600;
-    wrap: word-wrap;
 }
 
 export component ImgPanel inherits Modal {
@@ -2835,6 +3179,7 @@ export component ShortcutsPanel inherits Modal {
         { keys: m + " S", text: T.t("proj_save") },
         { keys: m + " ⇧ S", text: T.t("proj_save_as") },
         { keys: m + " E", text: T.t("sc_save_pdf") },
+        { keys: m + " P", text: T.t("print_title") },
         { text: T.t("sc_edit"), head: true },
         { keys: m + " Z", text: T.t("sc_undo") },
         { keys: m + " ⇧ Z", text: T.t("sc_redo") },

@@ -232,5 +232,5 @@ fn line_box(m: &Matrix, w: f64, h: f64, v: f64, vertical: bool) -> (f64, f64, f6
 /// 99.5 the way the language writes it.
 fn dec(v: f64) -> String {
     let s = fmt_mm(v);
-    if imprimo_core::i18n::get_language() == "sk" { s.replace('.', ",") } else { s }
+    if imprimo_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }
 }

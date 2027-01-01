@@ -26,7 +26,7 @@ macro_rules! install_tr {
             let s: String = text.trim().replace(',', ".").chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
             s.parse::<f32>().unwrap_or(fallback)
         });
-        tr.set_decimal_comma(imprimo_core::i18n::get_language() == "sk");
+        tr.set_decimal_comma(imprimo_core::i18n::decimal_comma());
         // texts evaluated before the callbacks existed are evaluated again
         tr.set_rev(tr.get_rev() + 1);
         // the same light / dark as the main window (title bar once it is shown)
@@ -51,6 +51,7 @@ mod hotfolder;
 mod macos_open;
 mod dialogs;
 mod preview;
+mod print;
 mod seps;
 mod start;
 mod store;
@@ -784,6 +785,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if !ui.get_sep_mode() {
             ui.set_sep_readout("".into());
         }
+        a.ink_parts(&ui);
         a.render_current(&ui);
     });
     on!(on_sep_toggle, |ui, a, i: i32| a.sep_toggle(&ui, i.max(0) as usize));
@@ -848,24 +850,26 @@ fn main() -> Result<(), slint::PlatformError> {
     on!(on_num_field_add, |ui, a, kind: i32| a.num_field_add(&ui, kind));
     on!(on_num_field_align, |ui, a, i: i32, how: i32| a.num_field_align(&ui, i.max(0) as usize, how));
     on!(on_num_field_remove, |ui, a, i: i32| a.num_field_remove(&ui, i.max(0) as usize));
-    on!(on_save_calibration, |ui, a| {
-        let s = a.read_settings(&ui);
-        let (sw, sh) = a.plan.as_ref().map(|p| (p.sheet_w, p.sheet_h)).unwrap_or((imprimo_core::geom::mm(s.sheet_w), imprimo_core::geom::mm(s.sheet_h)));
-        let Some(p) = crate::dialogs::file(|d| d
-            .set_title(t("backfix_cal_title"))
-            .set_directory(&a.last_dir)
-            .set_file_name("imprimo-calibration.pdf")
-            .add_filter("PDF", &["pdf"])
-            .save_file())
-        else {
-            return;
-        };
-        let mut doc = imprimo_core::render::calibration_doc(&s, sw, sh);
-        match doc.save(&p) {
-            Ok(_) => dialogs::info(&i18n::tf("backfix_saved", &[("path", &p.to_string_lossy())])),
-            Err(e) => dialogs::error(&i18n::tf("save_fail", &[("err", &e.to_string())])),
-        }
-    });
+    on!(on_print, |ui, a| a.show_print(&ui));
+    on!(on_fix_back, |ui, a| a.show_back(&ui));
+    macro_rules! panel {
+        ($global:ident, $setter:ident, |$u:ident, $a:ident| $body:expr) => {{
+            let w = ui.as_weak();
+            ui.global::<$global>().$setter(move || {
+                if let Some($u) = w.upgrade() {
+                    with_app(|$a| $body);
+                }
+            });
+        }};
+    }
+    panel!(PrintDlg, on_changed, |ui, a| a.print_count(&ui));
+    panel!(PrintDlg, on_go, |ui, a| a.print_go(&ui));
+    panel!(BackDlg, on_size_chosen, |ui, a| a.back_size(&ui));
+    panel!(BackDlg, on_print, |ui, a| a.back_print(&ui));
+    panel!(BackDlg, on_save, |ui, a| a.back_save(&ui));
+    panel!(BackDlg, on_measure, |ui, a| a.back_measure(&ui));
+    panel!(BackDlg, on_changed, |ui, a| a.back_draw(&ui));
+    panel!(BackDlg, on_apply, |ui, a| a.back_apply(&ui));
     on!(on_show_fold, |ui, a| {
         let Some(p) = &a.plan else { return };
         if !p.signatures.is_empty() {
@@ -1281,6 +1285,38 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
                 "keys" => ui.global::<ShortcutsDlg>().set_open(true),
+                "print" => {
+                    with_app(|a| a.show_print(&ui));
+                }
+                "back" => {
+                    with_app(|a| a.show_back(&ui));
+                }
+                // the second step with values as if read from the paper
+                "back2" => {
+                    with_app(|a| {
+                        a.show_back(&ui);
+                        a.back_measure(&ui);
+                        let g = ui.global::<BackDlg>();
+                        g.set_x(1.2);
+                        g.set_l(-0.5);
+                        g.set_r(-0.9);
+                        a.back_draw(&ui);
+                    });
+                }
+                // with IMPRIMO_PRINT_TO=file.pdf: all sheets / the crosses, without a printer
+                "print-run" => {
+                    with_app(|a| a.show_print(&ui));
+                    ui.global::<PrintDlg>().set_what(1);
+                    ui.global::<PrintDlg>().set_by_hand(std::env::var_os("IMPRIMO_PRINT_BY_HAND").is_some());
+                    ui.global::<PrintDlg>().set_fit(std::env::var_os("IMPRIMO_PRINT_FIT").is_some());
+                    with_app(|a| a.print_go(&ui));
+                }
+                "back-run" => {
+                    with_app(|a| {
+                        a.show_back(&ui);
+                        a.back_print(&ui);
+                    });
+                }
                 // the saving progress card with sample values
                 "export" => {
                     let g = ui.global::<ExportDlg>();
@@ -1457,6 +1493,33 @@ fn main() -> Result<(), slint::PlatformError> {
                         wait(6000, |a, ui, _| a.tab_select(ui, 0), String::new());
                         wait(8000, |a, ui, _| a.images_change(ui), String::new());
                     }
+                }
+                // IMPRIMO_DEBUG_GANG=a.pdf|b.pdf: more jobs on the sheet ("mode": "gang"), then the
+                // Color tool (IMPRIMO_DEBUG_INK) or, without it, the separations
+                "gang-ink" => {
+                    let files: Vec<String> = std::env::var("IMPRIMO_DEBUG_GANG").unwrap_or_default().split('|').map(String::from).collect();
+                    with_app(|a| a.add_jobs(&ui, files));
+                    let w = ui.as_weak();
+                    slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
+                        let Some(ui) = w.upgrade() else { return };
+                        let v: Vec<f64> = std::env::var("IMPRIMO_DEBUG_INK").unwrap_or_default().split(',').filter_map(|x| x.parse().ok()).collect();
+                        if let [x, y] = v[..] {
+                            ui.set_tool(4);
+                            with_app(|a| a.ink_at(&ui, x * ui.get_view_w() as f64, y * ui.get_view_h() as f64));
+                            // IMPRIMO_DEBUG_PLATE=0: the separations with this plate alone
+                            if let Some(i) = std::env::var("IMPRIMO_DEBUG_PLATE").ok().and_then(|p| p.parse().ok()) {
+                                ui.invoke_set_seps(true);
+                                let w = ui.as_weak();
+                                slint::Timer::single_shot(std::time::Duration::from_millis(2500), move || {
+                                    if let Some(ui) = w.upgrade() {
+                                        with_app(|a| a.sep_single(&ui, i));
+                                    }
+                                });
+                            }
+                        } else {
+                            ui.invoke_set_seps(true);
+                        }
+                    });
                 }
                 // IMPRIMO_DEBUG_INK=0.3,0.4: the Color tool at this part of the view
                 "ink" => {

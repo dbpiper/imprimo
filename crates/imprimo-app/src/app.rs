@@ -11,7 +11,7 @@ use imprimo_core::analyze::{analyze, analyze_for, fmt_g, parse_range, reads_righ
 use imprimo_core::crease::{crease_spec, detect_any, format_positions, parse_positions, Detected, PRESETS as CREASE_PRESETS};
 use imprimo_core::export::{export_outputs, open_pdf, output_paths, resolve_export, ExportWants, LoadedLayer};
 use imprimo_core::geom::{mm, to_mm, Matrix};
-use imprimo_core::i18n::{self, get_language, t, tf};
+use imprimo_core::i18n::{self, t, tf};
 use imprimo_core::pdf::{inherited, page_ids, Copier};
 use imprimo_core::pdfinfo::{detect_profile, icc_from_file, system_cmyk_profiles, SourceProfile};
 use imprimo_core::plan::{build_plan, gang_letter, tile_name, GangJob, Plan};
@@ -38,6 +38,8 @@ mod skip_tool;
 mod crease_tool;
 #[path = "images.rs"]
 pub mod images;
+#[path = "print_tool.rs"]
+mod print_tool;
 
 use crate::{AppWindow, CheckItem, FileLine, IssueItem, JobRow, LayerData, PickCell, Thumb, Tick};
 
@@ -73,7 +75,7 @@ fn basename(p: &str) -> String {
 /// `{v:g}` with a decimal comma in Slovak.
 pub fn num(v: f64) -> String {
     let s = fmt_g((v * 1e6).round() / 1e6);
-    if get_language() == "sk" { s.replace('.', ",") } else { s }
+    if i18n::decimal_comma() { s.replace('.', ",") } else { s }
 }
 
 pub struct LayerEntry {
@@ -400,7 +402,7 @@ impl App {
 
     /// Lists that depend on the language (preset names, ICC names, languages, recent files).
     pub fn build_texts(&mut self, ui: &AppWindow) {
-        ui.global::<crate::T>().set_decimal_comma(get_language() == "sk");
+        ui.global::<crate::T>().set_decimal_comma(i18n::decimal_comma());
         let choices = language_choices();
         let chosen = self.store.str("language", "system");
         ui.set_languages(model(choices.iter().map(|(_, n)| ss(n.as_str())).collect()));
@@ -2352,7 +2354,7 @@ impl App {
             Tags { blank, labels, jobs, halves, issues, show_labels: ui.get_numbers(), dpr: ui.window().scale_factor() as f64 }
         });
         let problems = if ui.get_show_issues() { self.problem_rects(&plan, &s) } else { vec![] };
-        let seps = (ui.get_sep_mode() && !self.gang_active).then(|| crate::seps::SepView {
+        let seps = ui.get_sep_mode().then(|| crate::seps::SepView {
             hidden: self.sep_hidden.clone(),
             single: self.sep_single.clone(),
             tac: if ui.get_sep_tac_on() { ui.get_sep_tac() } else { 0.0 },
@@ -2379,6 +2381,7 @@ impl App {
         ui.set_sep_any_single(self.sep_single.is_some());
         ui.set_sep_any_hidden(!self.sep_hidden.is_empty());
         ui.set_sep_rows(model(rows));
+        self.ink_parts(ui);
     }
 
     pub fn sep_toggle(&mut self, ui: &AppWindow, i: usize) {
@@ -5622,19 +5625,20 @@ fn dirs_home() -> String {
 /// The language choices in the menu: (stored value, shown name).
 pub fn language_choices() -> Vec<(String, String)> {
     let mut v = vec![("system".to_string(), t("lang_system"))];
+    v.push(("cs".into(), "Čeština".into()));
     v.push(("en".into(), "English".into()));
     v.push(("sk".into(), "Slovenčina".into()));
     v
 }
 
-/// "system" → the first preferred language of the system: Slovak for Slovak or Czech,
-/// English for everything else.
+/// "system" → the first preferred language of the system: Czech, Slovak,
+/// or English for everything else.
 pub fn effective_language(choice: &str) -> String {
     match choice {
-        "sk" | "en" => choice.to_string(),
+        "cs" | "sk" | "en" => choice.to_string(),
         _ => {
             let first = sys_locale::get_locales().next().unwrap_or_default().to_lowercase();
-            if first.starts_with("sk") || first.starts_with("cs") { "sk".into() } else { "en".into() }
+            if first.starts_with("cs") { "cs".into() } else if first.starts_with("sk") { "sk".into() } else { "en".into() }
         }
     }
 }

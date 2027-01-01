@@ -4,9 +4,9 @@ import { Palette } from "std-widgets.slint";
 import { T, Tip, Theme, Relayout, Icon, Hint, Label, StepHeader, Section, Row, Button, IconButton, ToolItem, ToolGroup, DockButton, DockTool, CheckBox, Switch, ComboBox, LineEdit, NumField, IntField, ToolBtn, Segmented, SegItem, SegText, ListEdit, Tidied, Tabs, ScrollView, CheckItem, CheckList, IssueItem, Spot, Help, HelpMark } from "widgets.slint";
 import { StartScreen, FixItem } from "start.slint";
 
-import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, CutDlg, CutPanel, CutRow, ImgDlg, ImgPanel, ImgItem, ImgSize, HelpDlg, HelpPanel, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
+import { InputDlg, InputPanel, PresetsDlg, PresetsPanel, CoverDlg, CoverPanel, SpotsDlg, SpotsPanel, SpotRow, ExamplesDlg, ExamplesPanel, Lesson, AboutDlg, AboutPanel, TextDlg, TextPanel, SettingsDlg, SettingsPanel, WelcomeDlg, WelcomePanel, WizardDlg, WizardPanel, FoldDlg, FoldPanel, SigFoldDlg, SigFoldPanel, SigInfo, HotDlg, HotPanel, BatchDlg, BatchPanel, BatchRow, CutDlg, CutPanel, CutRow, PrintDlg, PrintPanel, BackDlg, BackPanel, ImgDlg, ImgPanel, ImgItem, ImgSize, HelpDlg, HelpPanel, SheetDlg, SheetPanel, SheetRow, SaveDlg, SavePanel, ShortcutsDlg, ShortcutsPanel, ExportDlg, ExportPanel, NoteDlg, NoteButton, NotePanel } from "dialogs.slint";
 
-export { CutDlg, CutRow, ImgDlg, ImgItem, ImgSize, HelpDlg, Help, SaveDlg, ExportDlg, NoteDlg, NoteButton, Relayout, ShortcutsDlg, T, Theme, CheckItem, IssueItem, SegItem, InputDlg, PresetsDlg, CoverDlg, SpotsDlg, SpotRow, ExamplesDlg, Lesson, AboutDlg, TextDlg, SettingsDlg, WelcomeDlg, WizardDlg, FoldDlg, SigFoldDlg, SigInfo, HotDlg, BatchDlg, BatchRow, SheetDlg, SheetRow, Palette }
+export { PrintDlg, BackDlg, CutDlg, CutRow, ImgDlg, ImgItem, ImgSize, HelpDlg, Help, SaveDlg, ExportDlg, NoteDlg, NoteButton, Relayout, ShortcutsDlg, T, Theme, CheckItem, IssueItem, SegItem, InputDlg, PresetsDlg, CoverDlg, SpotsDlg, SpotRow, ExamplesDlg, Lesson, AboutDlg, TextDlg, SettingsDlg, WelcomeDlg, WizardDlg, FoldDlg, SigFoldDlg, SigInfo, HotDlg, BatchDlg, BatchRow, SheetDlg, SheetRow, Palette }
 
 // Every value of the panel; Rust turns it into imprimo_core::Settings.
 export struct Form {
@@ -217,6 +217,12 @@ export struct NumFieldUi {
     after: string,
     column: int,         // the columns, number of the piece, own text, nothing
     value: string,       // what it says on the shown piece
+}
+
+// one ink of the Color tool; strong = its plate is shown in the separations
+export struct InkPart {
+    text: string,
+    strong: bool,
 }
 
 export struct SepRow {
@@ -829,6 +835,7 @@ export component AppWindow inherits Window {
     in property <bool> ink-known;
     in property <color> ink-color;
     in property <string> ink-text;
+    in property <[InkPart]> ink-parts;
     in property <string> ink-note;
     in property <length> ink-x;
     in property <length> ink-y;
@@ -894,7 +901,8 @@ export component AppWindow inherits Window {
     callback wizard-at-start-changed(bool);
     callback ask-level-changed(bool);
     callback show-fold();
-    callback save-calibration();
+    callback print();
+    callback fix-back();
     callback show-best-sheet();
     callback wizard-finish(int, bool, int);
     in property <[FixItem]> fixes;
@@ -1092,6 +1100,7 @@ export component AppWindow inherits Window {
                         return accept;
                     }
                     if (e.text == "e" || e.text == "E") && root.can-save { root.save(); return accept; }
+                    if (e.text == "p" || e.text == "P") && root.can-save { root.print(); return accept; }
                     if e.text == "+" || e.text == "=" { root.zoom(1.25); return accept; }
                     if e.text == "-" { root.zoom(0.8); return accept; }
                     if e.text == "0" { root.zoom-fit(); return accept; }
@@ -1177,6 +1186,7 @@ export component AppWindow inherits Window {
                     { title: T.t("proj_pack"), icon: @image-url("icons/package.svg"), enabled: root.file-lines.length > 0, checked: false, separator: false },
                     { title: "", enabled: false, checked: false, separator: true },
                     { title: T.t("save_action"), icon: @image-url("icons/file-output.svg"), enabled: root.can-save, checked: false, separator: false },
+                    { title: T.t("print_action"), icon: @image-url("icons/printer.svg"), enabled: root.can-save, checked: false, separator: false },
                     { title: "", enabled: false, checked: false, separator: true },
                     { title: T.t("recent_clear"), icon: @image-url("icons/clock.svg"), enabled: root.recent.length > 0, checked: false, separator: false },
                     { title: "", enabled: false, checked: false, separator: true },
@@ -1190,8 +1200,9 @@ export component AppWindow inherits Window {
                         else if i == 5 { root.save-project-as(); }
                         else if i == 6 { root.package-project(); }
                         else if i == 8 { root.save(); }
-                        else if i == 10 { root.clear-recent(); }
-                        else if i == 12 { root.quit-app(); }
+                        else if i == 9 { root.print(); }
+                        else if i == 11 { root.clear-recent(); }
+                        else if i == 13 { root.quit-app(); }
                     }
                 }
                 DropMenu {
@@ -2383,11 +2394,28 @@ export component AppWindow inherits Window {
                                         background: root.ink-color;
                                     }
                                 }
-                                Text {
+                                if root.tool == 4 && root.ink-on && root.ink-known: HorizontalLayout {
+                                    for p[i] in root.ink-parts: HorizontalLayout {
+                                        if i > 0: Text {
+                                            text: " · ";
+                                            color: Theme.text-dim;
+                                            font-size: Theme.font;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: p.text;
+                                            color: p.strong ? Theme.text : Theme.text-dim;
+                                            font-size: Theme.font;
+                                            font-weight: p.strong ? 600 : 400;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                if !(root.tool == 4 && root.ink-on && root.ink-known): Text {
                                     text: root.dock-hint;
                                     color: Theme.text;
                                     font-size: Theme.font;
-                                    font-weight: (root.tool == 4 && root.ink-known) || (root.tool == 5 && root.crease-text != "" && root.crease-can) || (root.tool == 6 && root.skip-text != "" && root.skip-can) ? 600 : 400;
+                                    font-weight: (root.tool == 5 && root.crease-text != "" && root.crease-can) || (root.tool == 6 && root.skip-text != "" && root.skip-can) ? 600 : 400;
                                     vertical-alignment: center;
                                 }
                                 if root.tool == 6 && root.skip-can && root.skip-any: HorizontalLayout {
@@ -3443,9 +3471,9 @@ export component AppWindow inherits Window {
                             }
                             Hint { text: T.t("backfix_tip"); }
                             Button {
-                                text: T.t("backfix_cal");
-                                icon: @image-url("icons/file-output.svg");
-                                clicked => { root.save-calibration(); }
+                                text: T.t("fixb_open");
+                                icon: @image-url("icons/printer.svg");
+                                clicked => { root.fix-back(); }
                             }
                         }
                     }
@@ -4721,6 +4749,15 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     alignment: center;
+                    Button {
+                        text: T.t("print_action");
+                        icon: @image-url("icons/printer.svg");
+                        enabled: root.can-save && !ExportDlg.running;
+                        clicked => { root.print(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
                     save-btn := Button {
                         text: ExportDlg.running ? T.t("export_busy_button") : T.t("save");
                         icon: @image-url("icons/file-output.svg");
@@ -4935,6 +4972,8 @@ export component AppWindow inherits Window {
         step(i) => { root.cut-step(i); }
         save => { root.save-cut-slip(); }
     }
+    if PrintDlg.open: PrintPanel { x: 0; y: 0; width: root.width; height: root.height; }
+    if BackDlg.open: BackPanel { x: 0; y: 0; width: root.width; height: root.height; }
     if ImgDlg.open: ImgPanel { x: 0; y: 0; width: root.width; height: root.height; }
     if HelpDlg.open: HelpPanel { x: 0; y: 0; width: root.width; height: root.height; }
     if SheetDlg.open: SheetPanel {

@@ -10,7 +10,7 @@ use crate::crease::{crease_spec, fmt1};
 use crate::fonts::{encode_str, make_font};
 use crate::fonts_uni::UniFont;
 use crate::geom::*;
-use crate::i18n::{get_language, t, tf};
+use crate::i18n::{decimal_comma, t, tf};
 use crate::pdf::{name, page_ids, page_to_form, real, rect_obj, text_obj, Copier};
 use crate::plan::{bleed_patches, gang_letter, numbered, reg_targets, tile_name, Plan, Side};
 use crate::settings::Settings;
@@ -448,7 +448,7 @@ pub fn crease_summary(s: &Settings, w: f64, h: f64) -> String {
         return String::new();
     }
     let mut pos = spec.positions.iter().map(|v| fmt1(*v)).collect::<Vec<_>>().join(" / ");
-    if get_language() == "sk" {
+    if decimal_comma() {
         pos = pos.replace('.', ",");
     }
     tf(if spec.vertical { "crease_from_left" } else { "crease_from_top" }, &[("pos", &pos)])
@@ -860,7 +860,7 @@ pub fn calibration_doc(s: &Settings, sw: f64, sh: f64) -> Document {
     let font = make_font(&mut out);
     let pages_id = out.new_object_id();
     let mut kids = vec![];
-    let edge = mm(12.0);
+    let edge = mm(crate::backfix::EDGE);
     let targets = [(sw / 2.0, sh / 2.0), (sw / 2.0, edge), (sw / 2.0, sh - edge), (edge, sh / 2.0), (sw - edge, sh / 2.0)];
     for back in [false, true] {
         let mut ops: Vec<String> = vec!["0 0 0 1 K 0 0 0 1 k 0.25 w".into()];
@@ -889,7 +889,10 @@ pub fn calibration_doc(s: &Settings, sw: f64, sh: f64) -> Document {
             fmt_g(s.back_rot)
         );
         ops.push(format!("BT /F1 8 Tf {} {} Td ({}) Tj ET", n(sw / 2.0 + mm(14.0)), n(sh / 2.0 + mm(14.0)), encode_str(&label)));
+        // big enough to know at once which side to look from
+        ops.push(format!("BT /F1 20 Tf {} {} Td ({}) Tj ET", n(sw / 2.0 + mm(14.0)), n(sh / 2.0 + mm(18.0)), encode_str(&side.to_uppercase())));
         if back {
+            ops.push(format!("BT /F1 10 Tf {} {} Td ({}) Tj ET", n(sw / 2.0 + mm(14.0)), n(sh / 2.0 - mm(18.0)), encode_str(&t("fixb_look"))));
             if let Some(m) = back_correction(s, sw, sh) {
                 ops.insert(0, format!("q {} cm", mat(&m)));
                 ops.push("Q".into());

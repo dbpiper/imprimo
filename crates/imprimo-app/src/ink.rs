@@ -10,6 +10,20 @@ pub(super) struct Ink {
     /// the plan and the side of the last request
     of: (usize, usize),
     token: u64,
+    /// the inks and their values, once they are read
+    value: Option<(Vec<String>, Vec<f32>)>,
+}
+
+/// The inks to write (spot colors only where they are, or when their plate is the one on
+/// screen) and whether their plate is shown in the separations.
+fn parts(names: &[String], v: &[f32], single: Option<&str>, hidden: &[String]) -> Vec<(String, bool)> {
+    names
+        .iter()
+        .zip(v)
+        .enumerate()
+        .filter(|(i, (n, x))| *i < 4 || **x >= 0.5 || single == Some(n.as_str()))
+        .map(|(_, (n, x))| (format!("{} {x:.0}", short_ink(n)), single.map_or(!hidden.contains(n), |s| s == n)))
+        .collect()
 }
 
 /// What stands next to the values: key of a text, most important first.
@@ -47,7 +61,7 @@ impl App {
             ui.set_ink_note(ss(""));
             ui.set_ink_known(false);
         }
-        self.ink = Some(Ink { at, of: (0, 0), token: 0 });
+        self.ink = Some(Ink { at, of: (0, 0), token: 0, value: None });
         ui.set_ink_on(true);
         self.ink_follow(ui);
     }
@@ -70,13 +84,6 @@ impl App {
         ui.set_ink_y(((at.1 * m[3] + m[5]) / dpr) as f32);
         let of = (Arc::as_ptr(&plan) as usize, self.side_idx);
         if self.ink.as_ref().is_some_and(|i| i.of == of) {
-            return;
-        }
-        if self.gang_active {
-            // several PDFs on one sheet: the separations can't show them either
-            ui.set_ink_text(ss(t("ink_gang")));
-            ui.set_ink_note(ss(""));
-            ui.set_ink_known(false);
             return;
         }
         let Some(frame) = self.frame(ui) else { return };
@@ -108,15 +115,25 @@ impl App {
         }
         ui.set_ink_color(slint::Color::from_rgb_f32(c[0], c[1], c[2]));
         ui.set_ink_known(true);
-        // spot colors only where they are
-        let parts: Vec<String> = names.iter().zip(&v).enumerate().filter(|(i, (_, x))| *i < 4 || **x >= 0.5).map(|(_, (n, x))| format!("{} {x:.0}", short_ink(n))).collect();
-        ui.set_ink_text(ss(parts.join(" · ")));
+        if let Some(i) = &mut self.ink {
+            i.value = Some((names.clone(), v.clone()));
+        }
+        self.ink_parts(ui);
         let limit = if ui.get_sep_tac_on() { ui.get_sep_tac() } else { 300.0 };
         let mut text = tf("ink_total", &[("v", &format!("{:.0}", v.iter().map(|x| x.round()).sum::<f32>()))]);
         if let Some(k) = note(&names, &v, limit) {
             text = if k == "ink_paper" { t(k) } else { format!("{text} · {}", t(k)) };
         }
         ui.set_ink_note(ss(text));
+    }
+
+    /// Always all inks, as they are printed; the plates shown in the separations stand out.
+    pub fn ink_parts(&self, ui: &AppWindow) {
+        let Some((names, v)) = self.ink.as_ref().and_then(|i| i.value.as_ref()) else { return };
+        let (single, hidden) = if ui.get_sep_mode() { (self.sep_single.as_deref(), &self.sep_hidden[..]) } else { (None, &[][..]) };
+        let list = parts(names, v, single, hidden);
+        ui.set_ink_text(ss(list.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(" · ")));
+        ui.set_ink_parts(model(list.into_iter().map(|(text, strong)| crate::InkPart { text: ss(text), strong }).collect()));
     }
 }
 
@@ -133,6 +150,19 @@ pub(super) fn short_ink(n: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shown_plates_stand_out() {
+        let n: Vec<String> = ["Cyan", "Magenta", "Yellow", "Black", "Gold"].map(String::from).to_vec();
+        let v = [70.0, 20.0, 10.0, 0.0, 0.0];
+        let strong = |single: Option<&str>, hidden: &[String]| super::parts(&n, &v, single, hidden).into_iter().filter(|p| p.1).map(|p| p.0).collect::<Vec<_>>().join(" ");
+        assert_eq!(strong(None, &[]), "C 70 M 20 Y 10 K 0");
+        assert_eq!(strong(Some("Cyan"), &[]), "C 70");
+        assert_eq!(strong(None, &["Cyan".into()]), "M 20 Y 10 K 0");
+        // a single plate is shown even when it was switched off in the list
+        assert_eq!(strong(Some("Gold"), &["Gold".into()]), "Gold 0");
+        assert_eq!(super::parts(&n, &v, Some("Cyan"), &[]).len(), 4);
+    }
+
     #[test]
     fn notes() {
         let n: Vec<String> = ["Cyan", "Magenta", "Yellow", "Black", "Gold"].map(String::from).to_vec();

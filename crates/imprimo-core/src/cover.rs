@@ -11,7 +11,7 @@ use crate::analyze::analyze;
 use crate::export::{open_pdf, save, save_options};
 use crate::fonts::{encode_str, make_font};
 use crate::geom::*;
-use crate::i18n::{get_language, t, tf};
+use crate::i18n::{decimal_comma, t, tf};
 use crate::pdf::{name, page_ids, page_to_form, rect_obj, text_obj, Copier};
 use crate::ImposeError;
 
@@ -54,7 +54,7 @@ pub fn crease_positions(w_mm: f64, spine_mm: f64, hinge_mm: f64) -> Vec<f64> {
 
 pub fn num_txt(v: f64) -> String {
     let s = crate::crease::fmt1(v);
-    if get_language() == "sk" { s.replace('.', ",") } else { s }
+    if decimal_comma() { s.replace('.', ",") } else { s }
 }
 
 fn boxes(page: &mut Dictionary, w: f64, h: f64, b: f64) {

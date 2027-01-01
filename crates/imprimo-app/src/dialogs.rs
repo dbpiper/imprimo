@@ -57,6 +57,22 @@ thread_local! {
     static OWNER: std::cell::Cell<Option<slint::winit_030::winit::raw_window_handle::RawWindowHandle>> = const { std::cell::Cell::new(None) };
 }
 
+/// Windows: the main window for the system's print window.
+#[cfg(windows)]
+pub fn owner_hwnd() -> isize {
+    use slint::winit_030::winit::raw_window_handle::RawWindowHandle;
+    match Owner::main() {
+        Some(Owner(RawWindowHandle::Win32(h))) => h.hwnd.get(),
+        _ => 0,
+    }
+}
+
+/// A yes / no question while a system window is being handled (the card would come late).
+#[cfg(windows)]
+pub fn native_yes(text: &str) -> bool {
+    dlg(MessageLevel::Warning, text).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes
+}
+
 /// Windows: remembers the main window's handle once it exists (see `Owner::main`).
 pub fn remember_owner() {
     #[cfg(windows)]
